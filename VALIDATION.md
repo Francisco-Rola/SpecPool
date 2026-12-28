@@ -1,23 +1,20 @@
 # Validation
 
-The repository correctness gate is:
+Use [development](docs/development.md) for toolchains and setup. Run commands
+from the repository root with the Python environment activated.
 
-```bash
-bash scripts/test-all.sh
-```
+| Goal | Command |
+| --- | --- |
+| Check scheduling and serial equivalence on two small fixtures | `make smoke` |
+| Verify Rust formatting, Clippy and script syntax | `make check` |
+| Run all groups, including the linked Wasmd bridge | `make test` |
+| Run the same suite with smaller build jobs and test debug information disabled | `make test-low-memory` |
+| See the individual groups | `make help` |
 
-It covers Rust formatting/tests/Clippy, Python tooling, Go scheduler tests, the Rust ACG FFI bridge, and shell/Python syntax checks.
+The repository gate uses `bash scripts/test-all.sh`. A successful smoke test
+covers only the examples. The full gate includes S1, S3 and S4 manifest
+checks but does not require the external trace bundles or reproduce figures.
 
-Paper experiments are intentionally separate. Run them from a frozen commit via `evaluation/experiments/`; preserve raw JSONL, workload manifests, evaluator/calibration metadata and summarized CSV/JSON with each result directory. See `evaluation/README.md`.
-
-### S4 third conflict-closure batch
-
-After the first and second S4 review batches, install the conservative third closure batch and recompute the exact unique conflict union:
-
-```bash
-bash tools/vegeta/run-vegeta-s4-apply-third-batch.sh
-cat benchmarks/corpora/vegeta-ethereum/s4/native-characterization/conflict-closure.txt
-cat benchmarks/corpora/vegeta-ethereum/s4/native-characterization/family-review-readiness.txt
-```
-
-The batch contains only reviewed token-family aliases plus a conservative per-pool V3 swap lock. AMP and bridge/rollup families remain pending. Freeze only when `conflict-closure.txt` reports `family freeze gate: PASS`.
+See [correctness](docs/correctness.md) for the invariant-to-test map and
+[reproduction](docs/reproducibility.md) for experiments. Historical S4 family
+review instructions live with the [workload tools](tools/vegeta/s4-closure.md).

@@ -24,14 +24,16 @@ use crate::parallel::{
     CanonicalCommitDiagnostics, ContractExecutionDiagnostics, DependencyPreexecutionDiagnostics,
     ExecutionHotPathDiagnostics, ParallelExecutionConfig, ParallelSpeculativeExecutionMetrics,
     PostConsensusTimings, PredictionMatchMetrics, PreparedSpeculativeBlock,
-    ReconciliationDependencyEvidence, SpeculativeDependency, SpeculativeDependencyClass,
-    SpeculativeWave, SplitPhaseSpeculativeBlockOutcome,
+    ReconciliationDependencyEvidence, SpeculativeDependency, SpeculativeWave,
+    SplitPhaseSpeculativeBlockOutcome,
 };
+use crate::plan::validate_speculative_dependency_plan;
 use crate::querier::{EngineQuerier, EngineQuerierBinding};
 use crate::speculative::{
-    CanonicalTransaction, CanonicalTxDisposition, CanonicalTxResult, SpeculativeBlockOutcome,
-    SpeculativeExecutionMetrics, SpeculativeExecutionOutcome, SpeculativeExecutionStatus,
-    SpeculativeExecutionTiming, SpeculativeTxResult, StateSnapshot, StateWriteSet,
+    CanonicalTransaction, CanonicalTxDisposition, CanonicalTxResult, ReceiptView,
+    SpeculativeBlockOutcome, SpeculativeExecutionMetrics, SpeculativeExecutionOutcome,
+    SpeculativeExecutionStatus, SpeculativeExecutionTiming, SpeculativeTxResult, StateSnapshot,
+    StateWriteSet,
 };
 use crate::state::{code_id_of, SharedTx, SharedWorld, TransactionState, WorldState};
 use crate::storage::{EngineStorage, EngineStorageBinding};
@@ -103,6 +105,9 @@ pub(crate) struct CodeRecord {
 pub(crate) struct EngineCore {
     pub config: EngineConfig,
     pub state: SharedWorld,
+    // Acquired before state locks. Shared by all clones, never taken by
+    // speculative workers. Hold across the entire validate/apply sequence.
+    canonical_writer: Mutex<()>,
     engine_identity: Arc<()>,
     reusable_instance_pool_id: u64,
     codes: RwLock<BTreeMap<CodeId, CodeRecord>>,
@@ -111,6 +116,9 @@ pub(crate) struct EngineCore {
     dependency_worker_pools: Mutex<BTreeMap<usize, Arc<rayon::ThreadPool>>>,
 }
 
+/// Clones share a canonical writer. Native contract callbacks must use their
+/// transaction context and never re-enter a canonical writer on this engine.
+/// Deferred write sets still require caller-managed ordering and validation.
 #[derive(Clone)]
 pub struct CosmWasmEngine {
     core: Arc<EngineCore>,
@@ -143,6 +151,7 @@ impl CosmWasmEngine {
             core: Arc::new(EngineCore {
                 config,
                 state: Arc::new(RwLock::new(WorldState::default())),
+                canonical_writer: Mutex::new(()),
                 engine_identity: Arc::new(()),
                 reusable_instance_pool_id: NEXT_REUSABLE_INSTANCE_POOL_ID
                     .fetch_add(1, Ordering::Relaxed),
@@ -256,6 +265,7 @@ impl CosmWasmEngine {
     }
 
     pub fn set_balance(&self, address: impl Into<Address>, coins: &[Coin]) -> EngineResult<()> {
+        let _writer = self.core.canonical_writer.lock();
         let address = address.into();
         validate_public_address(&address)?;
         validate_balance_seed(coins)?;
@@ -369,17 +379,19 @@ impl CosmWasmEngine {
 
         let service_duration = execution_started.elapsed();
         Ok(SpeculativeTxResult {
-            transaction_id,
-            block: receipt_block,
-            request: receipt_request,
-            status,
-            accesses,
-            read_dependencies,
-            write_set,
-            execution_timing: SpeculativeExecutionTiming {
-                started_after_phase: std::time::Duration::ZERO,
-                completed_after_phase: service_duration,
-                service_duration,
+            view: ReceiptView {
+                transaction_id,
+                block: receipt_block,
+                request: receipt_request,
+                status,
+                accesses,
+                read_dependencies,
+                write_set,
+                execution_timing: SpeculativeExecutionTiming {
+                    started_after_phase: std::time::Duration::ZERO,
+                    completed_after_phase: service_duration,
+                    service_duration,
+                },
             },
             engine_identity: self.core.engine_identity.clone(),
         })
@@ -437,17 +449,19 @@ impl CosmWasmEngine {
 
         let service_duration = speculative_started.elapsed();
         Ok(SpeculativeTxResult {
-            transaction_id,
-            block: receipt_block,
-            request: receipt_request,
-            status,
-            accesses,
-            read_dependencies,
-            write_set,
-            execution_timing: SpeculativeExecutionTiming {
-                started_after_phase: std::time::Duration::ZERO,
-                completed_after_phase: service_duration,
-                service_duration,
+            view: ReceiptView {
+                transaction_id,
+                block: receipt_block,
+                request: receipt_request,
+                status,
+                accesses,
+                read_dependencies,
+                write_set,
+                execution_timing: SpeculativeExecutionTiming {
+                    started_after_phase: std::time::Duration::ZERO,
+                    completed_after_phase: service_duration,
+                    service_duration,
+                },
             },
             engine_identity: self.core.engine_identity.clone(),
         })
@@ -475,6 +489,7 @@ impl CosmWasmEngine {
         transactions: Vec<CanonicalTransaction>,
         speculative_results: Vec<SpeculativeTxResult>,
     ) -> EngineResult<SpeculativeBlockOutcome> {
+        let _writer = self.core.canonical_writer.lock();
         let mut canonical_bindings = BTreeMap::new();
         for transaction in &transactions {
             let transaction_id = transaction.transaction_id();
@@ -531,7 +546,7 @@ impl CosmWasmEngine {
             let Some(receipt) = receipts.remove(&transaction_id) else {
                 metrics.canonical_transactions += 1;
                 let started = Instant::now();
-                let result = self.execute_request(transaction.block, transaction.request);
+                let result = self.execute_under_writer(transaction.block, transaction.request);
                 let reexecution_duration = started.elapsed();
                 outcomes.push(CanonicalTxResult {
                     transaction_id,
@@ -558,7 +573,7 @@ impl CosmWasmEngine {
                 metrics.invalidated_results += 1;
                 metrics.replayed_transactions += 1;
                 let started = Instant::now();
-                let result = self.execute_request(transaction.block, transaction.request);
+                let result = self.execute_under_writer(transaction.block, transaction.request);
                 let reexecution_duration = started.elapsed();
                 outcomes.push(CanonicalTxResult {
                     transaction_id,
@@ -842,7 +857,7 @@ impl CosmWasmEngine {
                                     }
                                 }
                                 let completed_after_phase = worker_phase_origin.elapsed();
-                                receipt.execution_timing = SpeculativeExecutionTiming {
+                                receipt.view.execution_timing = SpeculativeExecutionTiming {
                                     started_after_phase,
                                     completed_after_phase,
                                     service_duration: completed_after_phase
@@ -987,6 +1002,7 @@ impl CosmWasmEngine {
         transactions: Vec<CanonicalTransaction>,
         prepared: PreparedSpeculativeBlock,
     ) -> EngineResult<SplitPhaseSpeculativeBlockOutcome> {
+        let _writer = self.core.canonical_writer.lock();
         let mut canonical_ids = BTreeSet::new();
         for transaction in &transactions {
             let transaction_id = transaction.transaction_id();
@@ -1055,7 +1071,7 @@ impl CosmWasmEngine {
                 prediction.missing_predictions += 1;
                 metrics.canonical_transactions += 1;
                 let started = Instant::now();
-                let result = self.execute_request(transaction.block, transaction.request);
+                let result = self.execute_under_writer(transaction.block, transaction.request);
                 let reexecution_duration = started.elapsed();
                 timings.replay_or_missing_execution += reexecution_duration;
                 outcomes.push(CanonicalTxResult {
@@ -1103,7 +1119,7 @@ impl CosmWasmEngine {
                     }
                 }
                 let started = Instant::now();
-                let result = self.execute_request(transaction.block, transaction.request);
+                let result = self.execute_under_writer(transaction.block, transaction.request);
                 let reexecution_duration = started.elapsed();
                 timings.replay_or_missing_execution += reexecution_duration;
                 outcomes.push(CanonicalTxResult {
@@ -1143,13 +1159,13 @@ impl CosmWasmEngine {
         &self,
         receipt: SpeculativeTxResult,
     ) -> Result<ExecutionOutcome, EngineError> {
-        let SpeculativeTxResult {
+        let ReceiptView {
             transaction_id,
             status,
             accesses,
             write_set,
             ..
-        } = receipt;
+        } = receipt.view;
 
         match status {
             SpeculativeExecutionStatus::Succeeded(outcome) => {
@@ -1171,6 +1187,16 @@ impl CosmWasmEngine {
     }
 
     pub fn execute_request(
+        &self,
+        block: BlockContext,
+        request: ExecutionRequest,
+    ) -> EngineResult<ExecutionOutcome> {
+        let _writer = self.core.canonical_writer.lock();
+        self.execute_under_writer(block, request)
+    }
+
+    // Only called while holding canonical_writer, including replay.
+    fn execute_under_writer(
         &self,
         block: BlockContext,
         request: ExecutionRequest,
@@ -1234,6 +1260,7 @@ impl CosmWasmEngine {
 
     /// Apply canonically ordered deferred write sets under one world-state writer lock.
     pub fn apply_canonical_write_sets(&self, write_sets: &[StateWriteSet]) {
+        let _writer = self.core.canonical_writer.lock();
         apply_write_sets(&self.core.state, write_sets);
     }
 
@@ -1242,6 +1269,7 @@ impl CosmWasmEngine {
         &self,
         write_sets: &[StateWriteSet],
     ) -> CanonicalCommitDiagnostics {
+        let _writer = self.core.canonical_writer.lock();
         apply_write_sets_with_diagnostics(&self.core.state, write_sets)
     }
 
@@ -1253,6 +1281,7 @@ impl CosmWasmEngine {
         block: BlockContext,
         request: ExecutionRequest,
     ) -> (EngineResult<ExecutionOutcome>, ContractExecutionDiagnostics) {
+        let _writer = self.core.canonical_writer.lock();
         let diagnostics = Arc::new(ExecutionHotPathDiagnostics::default());
         let transaction_id = request.transaction_id();
         let tx = Arc::new(parking_lot::Mutex::new(
@@ -1372,6 +1401,7 @@ impl CosmWasmEngine {
         block: BlockContext,
         calls: &[ScopedBundleCall],
     ) -> EngineResult<BundleExecutionOutcome> {
+        let _writer = self.core.canonical_writer.lock();
         let tx = self.begin_transaction(transaction_id);
         let mut events = Vec::new();
         let mut query_results = Vec::new();
@@ -1563,6 +1593,7 @@ impl CosmWasmEngine {
         commit: bool,
         tolerate_call_failure: bool,
     ) -> EngineResult<BundleExecutionOutcome> {
+        let _writer = commit.then(|| self.core.canonical_writer.lock());
         let tx = self.begin_transaction(transaction_id);
         let mut events = Vec::new();
         let mut query_results = Vec::new();
@@ -2045,12 +2076,6 @@ impl CosmWasmEngine {
     }
 }
 
-struct ValidatedDependencyPlan {
-    remaining_predecessors: Vec<usize>,
-    successors: Vec<Vec<usize>>,
-    hard_dependency_count: usize,
-}
-
 struct DependencyExecutionState {
     ready: BTreeSet<usize>,
     remaining_predecessors: Vec<usize>,
@@ -2076,151 +2101,6 @@ struct DependencyWorkerDiagnostics {
     published_balance_versions: u64,
     published_contract_versions: u64,
     contract: ContractExecutionDiagnostics,
-}
-
-fn validate_speculative_dependency_plan(
-    config: ParallelExecutionConfig,
-    transactions: &[CanonicalTransaction],
-    waves: &[SpeculativeWave],
-    dependencies: &[SpeculativeDependency],
-) -> EngineResult<ValidatedDependencyPlan> {
-    let canonical_bindings = validate_speculative_wave_plan(config, transactions, waves)?;
-    let index_by_id = transactions
-        .iter()
-        .enumerate()
-        .map(|(index, transaction)| (transaction.transaction_id(), index))
-        .collect::<BTreeMap<_, _>>();
-    debug_assert_eq!(canonical_bindings.len(), index_by_id.len());
-
-    let wave_by_id = waves
-        .iter()
-        .enumerate()
-        .flat_map(|(wave_index, wave)| {
-            wave.transaction_ids
-                .iter()
-                .copied()
-                .map(move |transaction_id| (transaction_id, wave_index))
-        })
-        .collect::<BTreeMap<_, _>>();
-
-    let mut remaining_predecessors = vec![0_usize; transactions.len()];
-    let mut successors = vec![Vec::new(); transactions.len()];
-    let mut seen = BTreeSet::new();
-    let mut hard_dependency_count = 0;
-
-    for dependency in dependencies {
-        let predecessor = *index_by_id.get(&dependency.predecessor).ok_or_else(|| {
-            EngineError::InvalidConfiguration(format!(
-                "speculative dependency references unknown predecessor transaction ID {}",
-                dependency.predecessor.0
-            ))
-        })?;
-        let successor = *index_by_id.get(&dependency.successor).ok_or_else(|| {
-            EngineError::InvalidConfiguration(format!(
-                "speculative dependency references unknown successor transaction ID {}",
-                dependency.successor.0
-            ))
-        })?;
-        if predecessor >= successor {
-            return Err(EngineError::InvalidConfiguration(format!(
-                "speculative dependency {} -> {} does not follow canonical block order",
-                dependency.predecessor.0, dependency.successor.0
-            )));
-        }
-        if !seen.insert((predecessor, successor)) {
-            return Err(EngineError::InvalidConfiguration(format!(
-                "duplicate speculative dependency {} -> {}",
-                dependency.predecessor.0, dependency.successor.0
-            )));
-        }
-        let predecessor_wave = wave_by_id[&dependency.predecessor];
-        let successor_wave = wave_by_id[&dependency.successor];
-        if predecessor_wave >= successor_wave {
-            return Err(EngineError::InvalidConfiguration(format!(
-                "speculative dependency {} -> {} is not represented by increasing scheduler levels ({predecessor_wave} -> {successor_wave})",
-                dependency.predecessor.0, dependency.successor.0
-            )));
-        }
-        remaining_predecessors[successor] += 1;
-        successors[predecessor].push(successor);
-        if dependency.class == SpeculativeDependencyClass::Hard {
-            hard_dependency_count += 1;
-        }
-    }
-    for next in &mut successors {
-        next.sort_unstable();
-        next.dedup();
-    }
-
-    Ok(ValidatedDependencyPlan {
-        remaining_predecessors,
-        successors,
-        hard_dependency_count,
-    })
-}
-
-fn validate_speculative_wave_plan(
-    config: ParallelExecutionConfig,
-    transactions: &[CanonicalTransaction],
-    waves: &[SpeculativeWave],
-) -> EngineResult<BTreeMap<TransactionId, CanonicalTransaction>> {
-    if config.workers == 0 {
-        return Err(EngineError::InvalidConfiguration(
-            "parallel speculative worker count must be greater than zero".to_owned(),
-        ));
-    }
-
-    let mut canonical_bindings = BTreeMap::new();
-    for transaction in transactions {
-        let transaction_id = transaction.transaction_id();
-        if canonical_bindings
-            .insert(transaction_id, transaction.clone())
-            .is_some()
-        {
-            return Err(EngineError::InvalidConfiguration(format!(
-                "duplicate canonical transaction ID {}",
-                transaction_id.0
-            )));
-        }
-    }
-
-    let mut scheduled = BTreeSet::new();
-    for (wave_index, wave) in waves.iter().enumerate() {
-        if wave.is_empty() {
-            return Err(EngineError::InvalidConfiguration(format!(
-                "speculative wave {wave_index} is empty"
-            )));
-        }
-        for transaction_id in &wave.transaction_ids {
-            if !canonical_bindings.contains_key(transaction_id) {
-                return Err(EngineError::InvalidConfiguration(format!(
-                    "speculative wave {wave_index} references transaction ID {} that is not in the canonical block",
-                    transaction_id.0
-                )));
-            }
-            if !scheduled.insert(*transaction_id) {
-                return Err(EngineError::InvalidConfiguration(format!(
-                    "transaction ID {} appears in more than one speculative wave",
-                    transaction_id.0
-                )));
-            }
-        }
-    }
-
-    if scheduled.len() != transactions.len() {
-        let missing = transactions
-            .iter()
-            .filter_map(|transaction| {
-                let transaction_id = transaction.transaction_id();
-                (!scheduled.contains(&transaction_id)).then_some(transaction_id.0)
-            })
-            .collect::<Vec<_>>();
-        return Err(EngineError::InvalidConfiguration(format!(
-            "speculative wave plan does not cover canonical transaction IDs {missing:?}"
-        )));
-    }
-
-    Ok(canonical_bindings)
 }
 
 impl Default for CosmWasmEngine {

@@ -1,39 +1,46 @@
-name: ci
-
-on:
-  push:
-  pull_request:
+name: Beacon checks
+on: [push, pull_request]
+permissions:
+  contents: read
 
 jobs:
-  core:
-    runs-on: ubuntu-latest
+  rust:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, runtime, contracts]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.75.0
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --all-targets
+      - run: make test-${{ matrix.group }}
+      - if: matrix.group == 'core'
+        run: make schedule
+      - if: matrix.group == 'runtime'
+        run: make demo
+      - run: git diff --exit-code
 
-  benchmark-contracts:
-    runs-on: ubuntu-latest
+  tooling:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.75.0
+      - uses: actions/setup-python@v5
         with:
-          components: rustfmt, clippy
-      - run: cargo fmt --manifest-path benchmarks/Cargo.toml --all -- --check
-      - run: cargo clippy --manifest-path benchmarks/Cargo.toml --workspace --all-targets -- -D warnings
-      - run: cargo test --manifest-path benchmarks/Cargo.toml --workspace
+          python-version: '3.12'
+      - run: python3 -m pip install -r evaluation/middleware/plots/requirements.txt
+      - run: make test-tooling
+      - run: git diff --exit-code
 
-  execution-runtime:
-    runs-on: ubuntu-latest
+  integration:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.75.0
+      - uses: actions/setup-go@v5
         with:
-          components: rustfmt, clippy
-      - run: cargo fmt --manifest-path runtime/Cargo.toml --all -- --check
-      - run: cargo clippy --manifest-path runtime/Cargo.toml --workspace --all-targets -- -D warnings
-      - run: cargo test --manifest-path runtime/Cargo.toml --workspace --all-targets
+          go-version-file: benchmarks/cosmos-wasmd-blockstm-s3/go.mod
+          cache-dependency-path: benchmarks/*/go.sum
+      - run: make test-integration
+      - run: git diff --exit-code

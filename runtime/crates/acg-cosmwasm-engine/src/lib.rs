@@ -11,6 +11,7 @@ mod error;
 mod mvcc;
 mod native;
 mod parallel;
+mod plan;
 mod querier;
 mod speculative;
 mod state;
@@ -33,7 +34,7 @@ pub use crate::parallel::{
 };
 pub use crate::speculative::{
     BalanceWrite, CanonicalTransaction, CanonicalTxDisposition, CanonicalTxResult, ReadDependency,
-    SpeculativeBlockOutcome, SpeculativeExecutionMetrics, SpeculativeExecutionOutcome,
+    ReceiptView, SpeculativeBlockOutcome, SpeculativeExecutionMetrics, SpeculativeExecutionOutcome,
     SpeculativeExecutionStatus, SpeculativeExecutionTiming, SpeculativeTxResult, StateSnapshot,
     StateWriteSet, StorageWrite,
 };

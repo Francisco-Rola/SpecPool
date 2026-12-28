@@ -345,8 +345,10 @@ impl CompiledPredicate {
             let width = right.len();
             let mut indexes = Vec::with_capacity(self.clauses.len());
             for clause in &self.clauses {
-                let right_guards: Vec<_> = right.iter()
-                    .map(|(_, bindings)| clause.right_guard.evaluate(bindings)).collect();
+                let right_guards: Vec<_> = right
+                    .iter()
+                    .map(|(_, bindings)| clause.right_guard.evaluate(bindings))
+                    .collect();
                 let scope = |instance: InstanceId| {
                     clause.require_same_contract_instance.then_some(instance)
                 };
@@ -354,14 +356,24 @@ impl CompiledPredicate {
                 let mut incomplete = HashMap::<Option<InstanceId>, Vec<usize>>::new();
                 let mut index = HashMap::<(Option<InstanceId>, BindingKey), Vec<usize>>::new();
                 for (j, &(instance, bindings)) in right.iter().enumerate() {
-                    if right_guards[j] == PredicateResult::False { continue; }
+                    if right_guards[j] == PredicateResult::False {
+                        continue;
+                    }
                     let instance_scope = scope(instance);
                     active.entry(instance_scope).or_default().push(j);
-                    if let CompiledKeyMatch::InputEquality { right: expression, .. } = &clause.key_match {
+                    if let CompiledKeyMatch::InputEquality {
+                        right: expression, ..
+                    } = &clause.key_match
+                    {
                         let keys = bindings.get_cached(expression);
-                        if !keys.complete { incomplete.entry(instance_scope).or_default().push(j); }
+                        if !keys.complete {
+                            incomplete.entry(instance_scope).or_default().push(j);
+                        }
                         for key in &keys.values {
-                            index.entry((instance_scope, key.clone())).or_default().push(j);
+                            index
+                                .entry((instance_scope, key.clone()))
+                                .or_default()
+                                .push(j);
                         }
                     }
                 }
@@ -369,49 +381,79 @@ impl CompiledPredicate {
             }
             let mut results = vec![PredicateResult::False; width];
             for (i, &(instance, bindings)) in left.iter().enumerate() {
-                if same_bucket && i >= offset + width - 1 { continue; }
+                if same_bucket && i >= offset + width - 1 {
+                    continue;
+                }
                 results.fill(PredicateResult::False);
-                for (clause, (right_guards, active, incomplete, index)) in self.clauses.iter().zip(&indexes) {
+                for (clause, (right_guards, active, incomplete, index)) in
+                    self.clauses.iter().zip(&indexes)
+                {
                     let left_guard = clause.left_guard.evaluate(bindings);
-                    if left_guard == PredicateResult::False { continue; }
+                    if left_guard == PredicateResult::False {
+                        continue;
+                    }
                     let instance_scope = clause.require_same_contract_instance.then_some(instance);
                     let mut emit = |j: usize, key_result: PredicateResult| {
-                        if same_bucket && offset + j <= i { return; }
+                        if same_bucket && offset + j <= i {
+                            return;
+                        }
                         let result = key_result.and(left_guard).and(right_guards[j]);
                         results[j] = results[j].or(result);
                     };
                     match &clause.key_match {
                         CompiledKeyMatch::WholeResource | CompiledKeyMatch::Unresolved => {
-                            let key_result = if matches!(&clause.key_match, CompiledKeyMatch::WholeResource) {
-                                PredicateResult::True
-                            } else { PredicateResult::Unknown };
+                            let key_result =
+                                if matches!(&clause.key_match, CompiledKeyMatch::WholeResource) {
+                                    PredicateResult::True
+                                } else {
+                                    PredicateResult::Unknown
+                                };
                             if let Some(matches) = active.get(&instance_scope) {
-                                for &j in matches { emit(j, key_result); }
+                                for &j in matches {
+                                    emit(j, key_result);
+                                }
                             }
                         }
-                        CompiledKeyMatch::InputEquality { left: expression, .. } => {
+                        CompiledKeyMatch::InputEquality {
+                            left: expression, ..
+                        } => {
                             let keys = bindings.get_cached(expression);
-                            let unknown = if keys.complete { incomplete.get(&instance_scope) }
-                                else { active.get(&instance_scope) };
+                            let unknown = if keys.complete {
+                                incomplete.get(&instance_scope)
+                            } else {
+                                active.get(&instance_scope)
+                            };
                             if let Some(matches) = unknown {
-                                for &j in matches { emit(j, PredicateResult::Unknown); }
+                                for &j in matches {
+                                    emit(j, PredicateResult::Unknown);
+                                }
                             }
                             for key in &keys.values {
                                 if let Some(matches) = index.get(&(instance_scope, key.clone())) {
-                                    for &j in matches { emit(j, PredicateResult::True); }
+                                    for &j in matches {
+                                        emit(j, PredicateResult::True);
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                output.extend(results.iter().copied().enumerate().filter_map(|(j, result)| {
-                    (result != PredicateResult::False).then_some((i, offset + j, result))
-                }));
+                output.extend(
+                    results
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .filter_map(|(j, result)| {
+                            (result != PredicateResult::False).then_some((i, offset + j, result))
+                        }),
+                );
             }
         }
         // Normally there is just one right tile (including every paper batch).
         // If a very wide relationship requires several, restore global left-major order.
-        if right.len() > MAX_CELLS { output.sort_unstable_by_key(|&(i, j, _)| (i, j)); }
+        if right.len() > MAX_CELLS {
+            output.sort_unstable_by_key(|&(i, j, _)| (i, j));
+        }
         Some(output)
     }
 
@@ -499,12 +541,10 @@ impl CompiledClause {
 
         let key_result = match &self.key_match {
             CompiledKeyMatch::WholeResource => PredicateResult::True,
-            CompiledKeyMatch::InputEquality { left, right } => {
-                compare_key_sets(
-                    left_bindings.get_cached(left).as_ref(),
-                    right_bindings.get_cached(right).as_ref(),
-                )
-            }
+            CompiledKeyMatch::InputEquality { left, right } => compare_key_sets(
+                left_bindings.get_cached(left).as_ref(),
+                right_bindings.get_cached(right).as_ref(),
+            ),
             CompiledKeyMatch::Unresolved => PredicateResult::Unknown,
         };
 

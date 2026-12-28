@@ -739,10 +739,17 @@ fn middleware_reader_replays_when_visible_writer_is_omitted_or_moved_later() {
         }
         let outcome = engine.reconcile_prepared_block(decided, prepared).unwrap();
         assert_eq!(outcome.speculative.replayed_transactions, 1);
-        assert_eq!(engine.raw_storage(&contract, b"seen"), Some(b"zero".to_vec()));
+        assert_eq!(
+            engine.raw_storage(&contract, b"seen"),
+            Some(b"zero".to_vec())
+        );
         assert_eq!(
             engine.raw_storage(&contract, b"source"),
-            Some(if omit_writer { b"zero".to_vec() } else { b"one".to_vec() })
+            Some(if omit_writer {
+                b"zero".to_vec()
+            } else {
+                b"one".to_vec()
+            })
         );
     }
 }

@@ -4,11 +4,14 @@
 //! The ABI is intentionally block-granular. No Cosmos SDK, Wasmd, keeper, or KV-store pointer
 //! crosses this boundary.
 
+mod buffers;
+use buffers::{read_input, set_buffer, set_error};
+
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
     panic::{catch_unwind, AssertUnwindSafe},
-    ptr, slice,
+    ptr,
     time::Instant,
 };
 
@@ -431,7 +434,8 @@ impl SchedulerState {
                 vertices: artifact.profiles.len(),
                 edges: artifact.edges.len(),
                 artifact_json_bytes: serde_json::to_vec(&artifact)
-                    .map_err(|error| error.to_string())?.len(),
+                    .map_err(|error| error.to_string())?
+                    .len(),
             })
         } else {
             None
@@ -782,7 +786,13 @@ impl SchedulerState {
         let (feedback_pairs, feedback_pair_runs) = if request.compact_feedback_pairs {
             (Vec::new(), Some(compact_parent_pairs(feedback_pairs)))
         } else {
-            (feedback_pairs.into_iter().map(|(left, right)| ParentPair { left, right }).collect(), None)
+            (
+                feedback_pairs
+                    .into_iter()
+                    .map(|(left, right)| ParentPair { left, right })
+                    .collect(),
+                None,
+            )
         };
         let (static_candidate_pair_runs, static_candidate_groups) =
             if request.compact_feedback_pairs && !request.skip_feedback_pairs {
@@ -1271,14 +1281,22 @@ fn static_candidate_feedback_mask(
     graph: &CandidateGraph,
     provenances: &BTreeMap<(TxIndex, TxIndex), BTreeSet<EdgeProvenance>>,
 ) -> (Vec<[usize; 3]>, Vec<Vec<usize>>) {
-    let pairs = provenances.iter().filter_map(|(&(left, right), items)| {
-        if items.iter().any(|p| matches!(p, EdgeProvenance::Static { .. })) {
-            canonical_parent_pair(left.0 as usize, right.0 as usize)
-        } else {
-            None
-        }
-    }).collect::<BTreeSet<_>>();
-    let groups = graph.compact_groups().iter()
+    let pairs = provenances
+        .iter()
+        .filter_map(|(&(left, right), items)| {
+            if items
+                .iter()
+                .any(|p| matches!(p, EdgeProvenance::Static { .. }))
+            {
+                canonical_parent_pair(left.0 as usize, right.0 as usize)
+            } else {
+                None
+            }
+        })
+        .collect::<BTreeSet<_>>();
+    let groups = graph
+        .compact_groups()
+        .iter()
         .filter(|g| matches!(g.provenance(), EdgeProvenance::Static { .. }))
         .map(|g| g.members().iter().map(|member| member.0 as usize).collect())
         .collect();
@@ -1575,38 +1593,6 @@ fn parent_candidate_provenances(
     output
 }
 
-fn read_input<'a>(ptr: *const u8, len: usize) -> Result<&'a [u8], String> {
-    if ptr.is_null() && len != 0 {
-        return Err("null JSON pointer with non-zero length".to_owned());
-    }
-    if len == 0 {
-        return Ok(&[]);
-    }
-    // SAFETY: the caller promises a readable input allocation for the duration of the call.
-    Ok(unsafe { slice::from_raw_parts(ptr, len) })
-}
-
-fn buffer_from_vec(mut value: Vec<u8>) -> AcgByteBuffer {
-    let buffer = AcgByteBuffer {
-        ptr: value.as_mut_ptr(),
-        len: value.len(),
-        cap: value.capacity(),
-    };
-    std::mem::forget(value);
-    buffer
-}
-
-unsafe fn set_buffer(out: *mut AcgByteBuffer, value: Vec<u8>) {
-    if !out.is_null() {
-        // SAFETY: caller supplied a writable out pointer.
-        unsafe { *out = buffer_from_vec(value) };
-    }
-}
-
-unsafe fn set_error(out: *mut AcgByteBuffer, message: impl Into<String>) {
-    unsafe { set_buffer(out, message.into().into_bytes()) };
-}
-
 fn ffi_result<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(operation))
         .map_err(|_| "Rust scheduler bridge panicked".to_owned())?
@@ -1624,7 +1610,9 @@ pub unsafe extern "C" fn acg_wasmd_scheduler_new(
     error_out: *mut AcgByteBuffer,
 ) -> *mut AcgWasmdScheduler {
     let result = ffi_result(|| {
-        let bytes = read_input(json_ptr, json_len)?;
+        // SAFETY: the caller lends these bytes only for this call. Decode
+        // into an owned request before returning to Go.
+        let bytes = unsafe { read_input(json_ptr, json_len) }?;
         let config: BridgeConfig =
             serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         let state = SchedulerState::new(config)?;
@@ -1658,7 +1646,9 @@ pub unsafe extern "C" fn acg_wasmd_scheduler_plan(
         if scheduler.is_null() {
             return Err("null scheduler".to_owned());
         }
-        let bytes = read_input(json_ptr, json_len)?;
+        // SAFETY: the caller lends these bytes only for this call. Decode
+        // into an owned request before returning to Go.
+        let bytes = unsafe { read_input(json_ptr, json_len) }?;
         let decode_started = Instant::now();
         let request: PlanRequest =
             serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
@@ -1700,7 +1690,9 @@ pub unsafe extern "C" fn acg_wasmd_scheduler_feedback(
         if scheduler.is_null() {
             return Err("null scheduler".to_owned());
         }
-        let bytes = read_input(json_ptr, json_len)?;
+        // SAFETY: the caller lends these bytes only for this call. Decode
+        // into an owned request before returning to Go.
+        let bytes = unsafe { read_input(json_ptr, json_len) }?;
         let request: FeedbackRequest =
             serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
         // SAFETY: null was checked; the Go wrapper serializes calls per scheduler instance.
@@ -1789,7 +1781,10 @@ mod tests {
     #[test]
     fn middleware_feedback_pair_runs_preserve_sorted_pairs() {
         let pairs = BTreeSet::from([(0, 1), (0, 2), (0, 4), (1, 2), (1, 3)]);
-        assert_eq!(compact_parent_pairs(pairs), vec![[0, 1, 3], [0, 4, 5], [1, 2, 4]]);
+        assert_eq!(
+            compact_parent_pairs(pairs),
+            vec![[0, 1, 3], [0, 4, 5], [1, 2, 4]]
+        );
         assert!(compact_parent_pairs(BTreeSet::new()).is_empty());
     }
 
@@ -1800,8 +1795,16 @@ mod tests {
             compact_feedback_pairs,
             skip_feedback_pairs,
             transactions: vec![
-                PlanTransaction { tx_id: 1, components: vec![transfer("token-a", "alice", "bob")], hard_resources: vec![] },
-                PlanTransaction { tx_id: 2, components: vec![transfer("token-a", "alice", "carol")], hard_resources: vec![] },
+                PlanTransaction {
+                    tx_id: 1,
+                    components: vec![transfer("token-a", "alice", "bob")],
+                    hard_resources: vec![],
+                },
+                PlanTransaction {
+                    tx_id: 2,
+                    components: vec![transfer("token-a", "alice", "carol")],
+                    hard_resources: vec![],
+                },
             ],
         };
         let legacy = state().plan(request(false, false)).unwrap();
@@ -1809,7 +1812,10 @@ mod tests {
         let skipped = state().plan(request(true, true)).unwrap();
         assert_eq!(legacy.dependencies, compact.dependencies);
         assert_eq!(legacy.dependencies, skipped.dependencies);
-        assert_eq!(legacy.feedback_pairs, vec![ParentPair { left: 0, right: 1 }]);
+        assert_eq!(
+            legacy.feedback_pairs,
+            vec![ParentPair { left: 0, right: 1 }]
+        );
         assert_eq!(compact.feedback_pair_runs, Some(vec![[0, 1, 2]]));
         assert_eq!(skipped.feedback_pair_runs, Some(vec![]));
         assert!(compact.feedback_pairs.is_empty());
@@ -1822,10 +1828,26 @@ mod tests {
             compact_feedback_pairs: true,
             skip_feedback_pairs: false,
             transactions: vec![
-                PlanTransaction { tx_id: 1, components: vec![transfer("token-a", "alice", "bob")], hard_resources: vec![] },
-                PlanTransaction { tx_id: 2, components: vec![transfer("token-a", "alice", "carol")], hard_resources: vec![] },
-                PlanTransaction { tx_id: 3, components: vec![transfer("token-a", "dave", "eve")], hard_resources: vec![] },
-                PlanTransaction { tx_id: 4, components: vec![transfer("token-b", "alice", "bob")], hard_resources: vec![] },
+                PlanTransaction {
+                    tx_id: 1,
+                    components: vec![transfer("token-a", "alice", "bob")],
+                    hard_resources: vec![],
+                },
+                PlanTransaction {
+                    tx_id: 2,
+                    components: vec![transfer("token-a", "alice", "carol")],
+                    hard_resources: vec![],
+                },
+                PlanTransaction {
+                    tx_id: 3,
+                    components: vec![transfer("token-a", "dave", "eve")],
+                    hard_resources: vec![],
+                },
+                PlanTransaction {
+                    tx_id: 4,
+                    components: vec![transfer("token-b", "alice", "bob")],
+                    hard_resources: vec![],
+                },
             ],
         };
         let mut legacy = state();
@@ -1834,11 +1856,15 @@ mod tests {
         legacy.plan(request()).unwrap();
         let mut mask = BTreeSet::new();
         for [left, start, end] in plan.static_candidate_pair_runs.as_ref().unwrap() {
-            for right in *start..*end { mask.insert((*left, right)); }
+            for right in *start..*end {
+                mask.insert((*left, right));
+            }
         }
         for group in &plan.static_candidate_groups {
             for (offset, &left) in group.iter().enumerate() {
-                for &right in &group[offset+1..] { mask.insert((left, right)); }
+                for &right in &group[offset + 1..] {
+                    mask.insert((left, right));
+                }
             }
         }
         let last = sparse.last_plan.as_ref().unwrap();
@@ -1846,26 +1872,55 @@ mod tests {
         for [left, start, end] in plan.feedback_pair_runs.as_ref().unwrap() {
             for right in *start..*end {
                 let eligible = parent_static_edges(&sparse.profile_graph, last, *left, right)
-                    .into_iter().any(|edge| parent_has_static_candidate(last, *left, right, edge));
-                assert!(!eligible || mask.contains(&(*left, right)), "mask omitted static candidate");
+                    .into_iter()
+                    .any(|edge| parent_has_static_candidate(last, *left, right, edge));
+                assert!(
+                    !eligible || mask.contains(&(*left, right)),
+                    "mask omitted static candidate"
+                );
                 for source in [FeedbackSource::PreExecution, FeedbackSource::Replay] {
                     let conflict = *left == 0 && right == 2; // deliberately include a miss
-                    all.push(PairObservation { left: *left, right, conflict,
-                        conflict_kinds: if conflict { ConflictKinds::WRITE_READ.bits() } else { 0 }, source });
+                    all.push(PairObservation {
+                        left: *left,
+                        right,
+                        conflict,
+                        conflict_kinds: if conflict {
+                            ConflictKinds::WRITE_READ.bits()
+                        } else {
+                            0
+                        },
+                        source,
+                    });
                 }
             }
         }
-        let kept = all.iter().filter(|o| o.conflict || mask.contains(&(o.left,o.right))).cloned().collect::<Vec<_>>();
-        assert!(kept.len() < all.len(), "test must discard some negative evidence");
+        let kept = all
+            .iter()
+            .filter(|o| o.conflict || mask.contains(&(o.left, o.right)))
+            .cloned()
+            .collect::<Vec<_>>();
+        assert!(
+            kept.len() < all.len(),
+            "test must discard some negative evidence"
+        );
         let feedback = |observations| FeedbackRequest {
-            epoch: 1, observations, replay_attributions: vec![], serialization: vec![], economics: EconomicsObservation::default(),
+            epoch: 1,
+            observations,
+            replay_attributions: vec![],
+            serialization: vec![],
+            economics: EconomicsObservation::default(),
         };
         let a = legacy.feedback(feedback(all)).unwrap();
         let b = sparse.feedback(feedback(kept)).unwrap();
-        assert_eq!(serde_json::to_value(a).unwrap(), serde_json::to_value(b).unwrap());
-        let mut next = request(); next.epoch = 2;
+        assert_eq!(
+            serde_json::to_value(a).unwrap(),
+            serde_json::to_value(b).unwrap()
+        );
+        let mut next = request();
+        next.epoch = 2;
         let a = legacy.plan(next).unwrap();
-        let mut next = request(); next.epoch = 2;
+        let mut next = request();
+        next.epoch = 2;
         let b = sparse.plan(next).unwrap();
         assert_eq!(a.dependencies, b.dependencies);
         assert_eq!(a.logical_candidate_edges, b.logical_candidate_edges);

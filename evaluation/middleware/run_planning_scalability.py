@@ -68,7 +68,7 @@ def run_probe(binary, input_dir, profile_dir, out, config, kind, sample, timeout
     pairs = kind == 'full-plan'
     directory = out / 'probes' / f"{config['workload']}-{config['n']}" / kind / f'sample-{sample}'
     directory.mkdir(parents=True, exist_ok=False)
-    cmd = ['/usr/bin/time', '-v', '-o', str(directory / 'resource.txt'),
+    cmd = [os.environ.get('GNU_TIME', '/usr/bin/time'), '-v', '-o', str(directory / 'resource.txt'),
            'timeout', '--kill-after=5s', f'{timeout}s', str(binary),
            '--middleware-plan-only', f'--middleware-plan-feedback-pairs={str(pairs).lower()}',
            f'--symbgraph-rust-dependency-diagnostics={str(diag).lower()}',

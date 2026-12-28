@@ -634,7 +634,7 @@ func buildReplayAttributions(finalTrackers []*accessTracker, causes [][]int, rep
 }
 
 func (r *RustSymbGraphRunner) Run(ctx context.Context, ms storetypes.MultiStore, txs [][]byte, deliverTx sdk.DeliverTxFunc) ([]*abci.ExecTxResult, error) {
-	if r.pendingFeedback != nil || (r.bridge != nil && r.bridge.feedbackPending) {
+	if r.pendingFeedback != nil || (r.bridge != nil && r.bridge.hasPendingFeedback()) {
 		return nil, fmt.Errorf("previous block feedback must complete before planning")
 	}
 	if len(txs) != len(r.block.Transactions) {
@@ -905,7 +905,7 @@ func (r *RustSymbGraphRunner) Run(ctx context.Context, ms storetypes.MultiStore,
 			if r.bridge == nil {
 				return nil, fmt.Errorf("deferred feedback requires a bridge")
 			}
-			r.bridge.feedbackPending = true
+			r.bridge.setPendingFeedback(true)
 			r.pendingFeedback = applyFeedback
 		} else if err := applyFeedback(&diag); err != nil {
 			return nil, err
@@ -935,7 +935,7 @@ func (r *RustSymbGraphRunner) Run(ctx context.Context, ms storetypes.MultiStore,
 // between-block delay instead of assuming overlap. A deployment can overlap
 // independent candidate selection, provided it joins before the next Plan.
 func (r *RustSymbGraphRunner) CompleteDeferredFeedback() (uint64, error) {
-	if r.pendingFeedback == nil || r.bridge == nil || !r.bridge.feedbackPending {
+	if r.pendingFeedback == nil || r.bridge == nil || !r.bridge.hasPendingFeedback() {
 		return 0, fmt.Errorf("no pending committed-block feedback")
 	}
 	job := r.pendingFeedback
@@ -944,6 +944,6 @@ func (r *RustSymbGraphRunner) CompleteDeferredFeedback() (uint64, error) {
 	if err := job(&r.lastDiagnostics); err != nil {
 		return uint64(time.Since(started).Nanoseconds()), err
 	}
-	r.bridge.feedbackPending = false
+	r.bridge.setPendingFeedback(false)
 	return uint64(time.Since(started).Nanoseconds()), nil
 }

@@ -1,26 +1,117 @@
 # Beacon
 
-Beacon is a Rust/CosmWasm research runtime for speculative smart-contract execution across the consensus boundary. Symbolic profiles predict conflicts, the runtime pre-executes transactions while ordering is in progress, and concrete validation plus selective replay allow valid speculative results to be reused after the canonical order is known.
+[Quick start](#try-it-locally) · [Architecture](docs/architecture.md) · [Correctness](docs/correctness.md) · [Experiments](evaluation/README.md) · [Figures](evaluation/middleware/plots/README.md)
 
-## Start here
+Beacon is a Rust scheduler and experimental smart contract execution runtime for
+CosmWasm. It uses the interval before block ordering to execute candidate
+transactions. Once the order is known, it checks what each transaction actually
+read and replays work that depended on stale state.
 
-```bash
-bash scripts/test-all.sh
-bash evaluation/eurosys/cluster-preflight.sh
+Two transfers through the same token contract can touch different accounts.
+Beacon uses source-derived access profiles and call arguments to predict which
+calls can run together. An inaccurate profile can cost parallelism or cause
+replay. A prediction alone never authorises a commit.
+
+## Try it locally
+
+From the repository root on Linux, use rustup with the pinned Rust 1.75.0
+toolchain, a C/C++ toolchain and Make. The first build downloads dependencies.
+The planner is the smaller build. Neither example requires Go, a node or traces.
+
+```sh
+make schedule
+make demo
 ```
 
-Run evaluation stages directly from `evaluation/experiments/`, or use `evaluation/eurosys/run-cluster-paper.sh` for the complete cluster campaign. See [`evaluation/README.md`](evaluation/README.md) and [`evaluation/eurosys/README.md`](evaluation/eurosys/README.md) for workload and cluster instructions.
+The scheduler reads the checked-in ConflictLab profile. Two credits to Alice
+land on levels 0 and 1. Bob's credit is ready at level 0. Levels describe
+dependencies, not a global barrier between batches.
+
+The second example runs a native fixture through the Rust engine. It starts
+with x = 10 and prepares T1 and T3 on the same snapshot. T2 appears only in
+the decided block. T3 must read the new x before it can write z.
+
+```text
+T1 x=15: ReusedSpeculative
+T2 y=30: Canonical
+T3 z=x: Replayed
+z = 15. State, events and data match serial execution.
+```
+
+The example checks isolation before commit and compares the result with a
+separate serial engine. These examples exercise two stages independently.
+The [Wasmd evaluator](benchmarks/cosmos-wasmd-blockstm-s3/) runs real Wasm
+through the Go infrastructure with a Rust scheduler.
+
+## How it works
+
+```mermaid
+flowchart TD
+  P["Symbolic profiles"] --> G["Transaction conflict graph"]
+  C["Candidate calls"] --> G
+  G --> S["Risk-bounded scheduler"]
+  S --> X["Dependency-ready execution"]
+  X --> R["Isolated receipts and deltas"]
+  R --> V{"Valid against canonical prefix?"}
+  B["Decided block"] --> V
+  V -->|Yes| U["Reuse"]
+  V -->|Stale or absent| E["Execute in order"]
+  U --> K["Update canonical state"]
+  E --> K
+  K --> F["Feedback for later blocks"]
+  F --> G
+```
 
 ## Repository map
 
-```text
-crates/       symbolic profiles, candidate graph, adaptive feedback and scheduling
-runtime/      speculative execution, MVCC, reconciliation and Rust/Go bridge
-benchmarks/   CosmWasm contracts, Wasmd evaluator and symbolic profiles
-evaluation/   workloads, experiment drivers, cluster runners and plotting
-tools/        preparation, validation and summarization utilities
-scripts/      repository-wide validation
-docs/         architecture and implementation summary
+| Location | Responsibility |
+| --- | --- |
+| [crates](crates/) | Rust profile compiler, conflict predicates, graph builder, scheduler and feedback |
+| [runtime](runtime/README.md) | Execution engine, validator simulation and Rust bridge |
+| [benchmarks](benchmarks/README.md) | CosmWasm fixtures, symbolic evidence and Go evaluators |
+| [evaluation](evaluation/README.md) | Workload generation, experiment drivers and figures |
+| [tools](tools/README.md) | Dataset preparation, diagnostics and research utilities |
+| [docs](docs/README.md) | Engineering guides, design decisions and historical context |
+
+## Read the implementation
+
+| Question | Starting point |
+| --- | --- |
+| How do profile identities survive graph reloads? | [Identity decision](docs/adr/0001-profile-identity.md) |
+| How are conflicts and execution order predicted? | [Scheduler](crates/acg-candidate-graph/src/scheduler.rs) and [example](crates/acg-candidate-graph/examples/schedule.rs) |
+| What invalidates a receipt? | [Validation](runtime/crates/acg-cosmwasm-engine/src/validation.rs) and [replay example](runtime/crates/acg-cosmwasm-engine/examples/speculative_replay.rs) |
+| What happens when the block changes? | [Differential tests](runtime/crates/acg-cosmwasm-engine/tests/validation_replay.rs) and [parallel tests](runtime/crates/acg-cosmwasm-engine/tests/parallel_execution.rs) |
+| Who owns the VM and memory? | [Architecture](docs/architecture.md) and [FFI](runtime/crates/acg-wasmd-scheduler-ffi/src/lib.rs) |
+
+## Verification and measurement
+
+```sh
+make help
+make test-core
+make test-runtime
+make benchmark
 ```
 
-See [`docs/implementation-summary.md`](docs/implementation-summary.md) for the current system design.
+For a full local run, install the [development dependencies](docs/development.md)
+and run `make test-low-memory`. It covers all three Rust workspaces, Python
+tooling and both Go modules, including the Rust bridge. To check the feedback
+timing model alone, run `make test-feedback` with NumPy installed.
+
+The benchmark times scheduling on a fixed three-call graph. It excludes graph
+construction, VM execution, consensus and commit. See [development](docs/development.md)
+for the full test matrix and [reproduction](docs/reproducibility.md) for
+controlled experiments, external inputs and timing definitions.
+
+## Scope and research status
+
+Beacon is a research implementation. The benchmark controls ordering time.
+The ordinary Wasmd runner uses the candidate order for commitment. Changed
+orders are evaluated separately. The Rust reuse model assumes contracts are
+independent of transaction position. See [correctness and limitations](docs/correctness.md)
+before interpreting equivalence or performance claims.
+
+Beacon is the maintained project. A historical grouping comparator remains
+for matched experiments. The manuscript is under review. This checkout does
+not establish publication clearance or reproduce the reported measurements.
+See [provenance](docs/provenance.md), [contributing](CONTRIBUTING.md) and
+the existing [MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE) texts.

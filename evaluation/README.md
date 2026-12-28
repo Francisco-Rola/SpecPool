@@ -1,6 +1,21 @@
-# Evaluation artifact
+# Beacon experiments
 
-This directory contains the canonical evaluation entry points for Beacon. Generated workloads and results are intentionally excluded from Git.
+For a local introduction use `make smoke` at the repository root.
+Choose the experiment by the data you have available.
+
+| Goal | Start here | Inputs |
+| --- | --- | --- |
+| Compare grouping and symbolic scheduling on Wasmd | [Matched native workflow](middleware/README.md) | Generated calls |
+| Reconstruct the final native campaign | [Campaign settings](middleware/FINAL_PUBLICATION.md) | Generated workloads and calibrated evaluator |
+| Render figures from saved results | [Figure guide](middleware/plots/README.md) | Existing campaign archives or trace summaries |
+| Investigate the original cluster workflow | [Cluster guide](eurosys/README.md) | Frozen inputs listed below |
+| Understand timing and compare revisions | [Measurement guide](../docs/reproducibility.md) | Matched samples and run metadata |
+
+Keep generated runs in `benchmark-results/<run-id>/`. Preserve the input
+archive and use a separate output directory for figures. The numbered
+experiments, earlier paper plan and formulas below describe the historical
+cluster workflow. For between-block feedback use the preceding block's cost
+as described in the measurement guide.
 
 ## Cluster workflow
 

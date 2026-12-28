@@ -27,6 +27,17 @@ def main():
             a1=q[q.label==mode].pivot(index='workers',columns='sample',values='overlap_tail_x');plot.err(ax,a1.index,a1.values,color=col,marker=marker,label=label)
         ax.set(xlabel='Workers',ylabel='Tail speedup (×)',title=ds,yscale='log',xticks=a1.index);ax.grid(axis='y',alpha=.2)
     axs[1].legend(frameon=False,loc='lower center',bbox_to_anchor=(-.05,1.05),ncol=5,handlelength=1.1,columnspacing=.8);plot.save(fig,'trace-workers')
+    # Also export independent single-column panels for the manuscript.
+    for ds,d in frames.items():
+        fig,ax=plt.subplots(figsize=(3.32,1.95),layout='constrained')
+        q=d[d.consensus_window_ms==300]
+        for mode,label,col,marker in STYLES:
+            a1=q[q.label==mode].pivot(index='workers',columns='sample',values='overlap_tail_x')
+            plot.err(ax,a1.index,a1.values,color=col,marker=marker,label=label)
+        ax.set(xlabel='Workers',ylabel='Tail speedup (×)',title=ds,yscale='log',xticks=a1.index)
+        ax.grid(axis='y',alpha=.2)
+        ax.legend(frameon=False,loc='lower center',bbox_to_anchor=(.5,1.13),ncol=3,handlelength=1.1,columnspacing=.8)
+        plot.save(fig,'trace-workers-'+ds.lower())
     # S1/S4 remain separate, not averaged or conflated with native experiments.
     fig,axs=plt.subplots(1,2,figsize=(7.1,2.1),layout='constrained')
     for ax,(ds,d) in zip(axs,frames.items()):

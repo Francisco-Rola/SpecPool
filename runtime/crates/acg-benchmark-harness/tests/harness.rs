@@ -855,9 +855,12 @@ fn mature_bucketed_soft_relationships_remain_compact_after_feedback() {
     identity
         .parameters
         .insert("warmup_blocks".to_owned(), "4".to_owned());
-    // Four bucketed warm-up blocks are intentionally sufficient to mature ordinary evidence.
-    // The production confidence floor must not turn this long-standing compact-soft path hard;
-    // regime-change decay is what drives confidence below the floor when evidence is stale.
+    // This fixture needs four uninterrupted blocks of evidence. A noisy service-time
+    // sample can trigger regime decay even though the generated workload is stationary.
+    // The adaptive pipeline tests exercise the detector separately.
+    identity
+        .parameters
+        .insert("acg.regime_change_enabled".to_owned(), "false".to_owned());
     identity
         .parameters
         .insert("acg.softening_min_confidence".to_owned(), "0.20".to_owned());

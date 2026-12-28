@@ -13,6 +13,11 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import ScalarFormatter, NullFormatter
 
+if __package__:
+    from .feedback_tail import tail_models
+else:
+    from feedback_tail import tail_models
+
 MODES = ['serial-reference','blockstm','ariafb','vegeta','contract-reuse','symbolic']
 LABELS = dict(zip(MODES,['Serial','BlockSTM','AriaFB','Vegeta','SpecPool','BEACON']))
 COLORS = dict(zip(MODES,['#555555','#999999','#CC79A7','#D55E00','#009E73','#0072B2']))
@@ -23,32 +28,6 @@ MW = [f'miniwarehouse-hot-{n}' for n in [0,2500,5000,7500,9000,9900]]
 DIVS = ['identical','reorder-5pct','reorder-20pct','tail-5pct','tail-20pct','tail-reorder-10pct']
 DIV_LABELS = ['Identical','Reverse 5%','Reverse 20%','Replace 5%','Replace 20%','Both 10%']
 WINDOWS = list(range(0,301,25)) + [500,750,1000]
-# All times are elapsed nanoseconds. Legacy next-window accounting is projected;
-# between_blocks uses the measured duration of feedback after canonical commit.
-def tail_models(P,R,F,C,pre_build=None,after_commit=None):
-    P,R,F=np.asarray(P,float),np.asarray(R,float),np.asarray(F,float)
-    C=np.asarray(C,float)
-    if np.any(F<0): raise ValueError('Negative feedback')
-    if pre_build is None:
-        # Legacy archive has no split; placing all feedback after reconciliation is a conservative bound.
-        pre_build=np.zeros_like(F)
-    pre_build=np.asarray(pre_build,float)
-    if np.any(pre_build<0) or np.any(pre_build>F): raise ValueError('Invalid feedback split')
-    prior=np.r_[0.,F[:-1]]  # one feedback update per preceding block; reset for every independent sample
-    base=R+np.maximum(0,P-C)
-    models={'sync':R+F-pre_build+np.maximum(0,P-(C-pre_build)),
-            'conservative':base+F,
-            'offpath':base,
-            'next_budget':R+np.maximum(0,P-(C-prior))}
-    if after_commit is not None:
-        after_commit=np.asarray(after_commit,float)
-        if after_commit.shape!=F.shape or np.any(~np.isfinite(after_commit)) or np.any(after_commit<F):
-            raise ValueError('Invalid between-block feedback duration')
-        # No measured independent candidate-selection time in this evaluator.
-        # Charge the entire previous update against the next window, not P.
-        models['between_blocks']=R+np.maximum(0,P-(C-np.r_[0.,after_commit[:-1]]))
-    return models
-
 TAIL_LABELS={'sync':'Synchronous','conservative':'All feedback after ordering','offpath':'Feedback off path (projected)','next_budget':'Next-window budget (projected)','between_blocks':'Between-block feedback (modeled tail)'}
 
 
@@ -255,10 +234,21 @@ class Plots:
         if any(c not in q or q[c].isna().any() for c in required):raise ValueError('Missing indexed-path counters; rebuild the FFI')
         large=q[(q.workload=='mw-uniform')&(q.n>=2048)]
         if large.empty or not (large.indexed_large_relationships>0).any():raise ValueError('Large warehouse relationships did not exercise tiled indexing')
+        # Keep the complete archive and CSV; limit only the graph-only paper panel.
+        graph_max = 4096
+        workloads = ['cl-serial','cl-24','cl-independent','mw-uniform','mw-hot']
+        endpoint = d[(d.probe=='graph-plain') & (d.n==graph_max) & d.workload.isin(workloads)]
+        for w in workloads:
+            rows = endpoint[endpoint.workload==w]
+            if (len(rows)!=self.samples or rows['sample'].nunique()!=self.samples
+                    or not rows.status.eq('ok').all()
+                    or not np.isfinite(rows.plan_wall_nanos).all()):
+                raise ValueError(f'Incomplete graph-only endpoint at {graph_max}: {w}')
         for probe,name in [('graph-plain','scaling-current'),('full-plan','scaling-full-plan')]:
+            shown = d[(d.probe==probe) & (d.n<=graph_max)] if probe=='graph-plain' else d[d.probe==probe]
             fig,ax=plt.subplots(figsize=(3.32,1.95),layout='constrained')
             for w,label,col,marker in [('cl-serial','CL-1','#777777','s'),('cl-24','CL-24','#009E73','^'),('cl-independent','CL-indep.','#0072B2','o'),('mw-uniform','MW-U','#D55E00','D'),('mw-hot','MW-H','#CC79A7','v')]:
-                rows=d[(d.workload==w)&(d.probe==probe)].copy()
+                rows=shown[shown.workload==w].copy()
                 if rows.empty: continue
                 if rows.duplicated(['n','sample']).any() or not rows.groupby('n').size().eq(self.samples).all():raise ValueError('Incomplete planning sample grid')
                 a=rows.pivot(index='n',columns='sample',values='plan_wall_nanos').sort_index()
@@ -268,8 +258,8 @@ class Plots:
                 ax.plot(a.index,med,color=col,marker=marker,label=label)
                 if good.any():
                     _,rng=self.stats(a.values[good]/1e6);ax.errorbar(a.index[good],med[good],yerr=rng,fmt='none',ecolor=col,capsize=2)
-            ax.set(xscale='log',yscale='log',xlabel='Candidate transactions',ylabel='Planning time (ms)');ax.set_xticks([32,128,384,1024,2048,6144] if probe=='graph-plain' or d[d.probe==probe].n.max()>1024 else [32,128,384,1024]);ax.xaxis.set_major_formatter(ScalarFormatter());ax.xaxis.set_minor_formatter(NullFormatter());ax.grid(axis='y',alpha=.2);ax.legend(frameon=False,ncol=2,fontsize=7.2)
-            bad=failed[failed.probe==probe]; hot=d[(d.workload=='mw-hot')&(d.probe==probe)]; max_n=d[d.probe==probe].n.max()
+            ax.set(xscale='log',yscale='log',xlabel='Candidate transactions',ylabel='Planning time (ms)');ax.set_xticks([32,128,384,1024,2048,4096] if probe=='graph-plain' else [n for n in [32,128,384,1024,2048,4096,6144] if n<=shown.n.max()]);ax.xaxis.set_major_formatter(ScalarFormatter());ax.xaxis.set_minor_formatter(NullFormatter());ax.grid(axis='y',alpha=.2);ax.legend(frameon=False,ncol=2,fontsize=7.2)
+            bad=shown[~shown.status.eq('ok')]; hot=shown[shown.workload=='mw-hot']; max_n=shown.n.max()
             note=''
             if not bad.empty: note='MW-H: no complete timing at '+', '.join(str(x) for x in sorted(bad.n.unique()))+' (resource limit)'
             elif not hot.empty and hot.n.max()<max_n: note=f'MW-H above {int(hot.n.max()):,}: not measured'
@@ -291,7 +281,7 @@ class Plots:
         a=d.pivot(index='dataset',columns='level',values='precision').reindex(index=ds,columns=levels)
         if a.isna().any().any():raise ValueError('Undefined precision in selected nonempty workloads')
         fig,ax=plt.subplots(figsize=(3.32,1.95),layout='constrained');x=np.arange(len(ds))
-        for j,(level,col,label) in enumerate(zip(levels,['#999999','#E69F00','#0072B2'],['Entrypoint','Storage object','Key'])):
+        for j,(level,col,label) in enumerate(zip(levels,['#999999','#E69F00','#0072B2'],['Contract state','Storage object','Key'])):
             ax.bar(x+(j-1)*.25,a[level],.23,color=col,label=label)
         ax.set(xticks=x,xticklabels=labels,ylabel='Candidate precision (%)',ylim=(0,105),yticks=[0,25,50,75,100]);ax.legend(frameon=False,loc='lower center',bbox_to_anchor=(.5,1),ncol=3,fontsize=7,handlelength=1.1,columnspacing=.8);ax.grid(axis='y',alpha=.2);self.save(fig,'granularity')
     def divergence(self):

@@ -1,79 +1,97 @@
 #!/usr/bin/env bash
+# All groups leave tracked sources alone, except the explicit "fmt" action.
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export GOTOOLCHAIN="${ACG_GO_TOOLCHAIN:-${GOTOOLCHAIN:-auto}}"
+export PYTHONDONTWRITEBYTECODE=1
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
-GO_TOOLCHAIN="${ACG_GO_TOOLCHAIN:-auto}"
+# Native S1/S3 source bytes and line windows are frozen analysis evidence.
+editable=( -p acg-benchmark-conflictlab -p acg-benchmark-miniwarehouse -p acg-benchmark-vegeta-trace )
 
-run_workspace() {
-  local manifest="$1" label="$2" format_mode="${3:-all}"
-  if [[ "$format_mode" == "all" ]]; then
-    echo "=== cargo fmt: $label (fix) ==="
-    cargo fmt --manifest-path "$manifest" --all
-    echo "=== cargo fmt: $label (verify) ==="
-    cargo fmt --manifest-path "$manifest" --all -- --check
-  elif [[ "$format_mode" == "non-frozen-benchmarks" ]]; then
-    # The native-S3 contract sources are frozen symbolic-analysis evidence: their raw
-    # SHA-256 and source-line windows are checked into benchmarks/symbolic/native-s3.
-    # Formatting those crates would mutate the evidence corpus and invalidate provenance.
-    local packages=(
-      acg-benchmark-conflictlab
-      acg-benchmark-miniwarehouse
-      acg-benchmark-vegeta-trace
-    )
-    local package_args=()
-    local package
-    for package in "${packages[@]}"; do package_args+=(--package "$package"); done
-    echo "=== cargo fmt: $label non-frozen crates (fix) ==="
-    cargo fmt --manifest-path "$manifest" "${package_args[@]}"
-    echo "=== cargo fmt: $label non-frozen crates (verify) ==="
-    cargo fmt --manifest-path "$manifest" "${package_args[@]}" -- --check
-  else
-    echo "unknown cargo fmt mode: $format_mode" >&2
-    exit 2
+workspace() {
+  local manifest="$1" mode="$2"
+  local packages=(--workspace) format=(--all)
+  if [[ "$manifest" == benchmarks/Cargo.toml ]]; then
+    packages=("${editable[@]}")
+    format=("${editable[@]}")
   fi
-  echo "=== cargo test: $label (all targets) ==="
-  cargo test --manifest-path "$manifest" --workspace --all-targets
-  echo "=== cargo test: $label (doctests) ==="
-  cargo test --manifest-path "$manifest" --workspace --doc
-  if [[ "$format_mode" == "non-frozen-benchmarks" ]]; then
-    echo "=== cargo clippy: $label non-frozen crates ==="
-    cargo clippy --manifest-path "$manifest" "${package_args[@]}" --all-targets -- -D warnings
-  else
-    echo "=== cargo clippy: $label ==="
-    cargo clippy --manifest-path "$manifest" --workspace --all-targets -- -D warnings
+  if [[ "$mode" == fmt ]]; then
+    cargo fmt --manifest-path "$manifest" "${format[@]}"
+    return
+  fi
+  cargo fmt --manifest-path "$manifest" "${format[@]}" -- --check
+  cargo clippy --locked --manifest-path "$manifest" "${packages[@]}" --all-targets -- -D warnings
+  if [[ "$mode" == test ]]; then
+    cargo test --locked --manifest-path "$manifest" --workspace --all-targets
+    cargo test --locked --manifest-path "$manifest" --workspace --doc
   fi
 }
 
-echo '=== repository syntax checks ==='
-while IFS= read -r -d '' script; do bash -n "$script"; done < <(find . -type f -name '*.sh' -not -path './target/*' -not -path './*/target/*' -print0)
-while IFS= read -r -d '' script; do python3 -m py_compile "$script"; done < <(find . -type f -name '*.py' -not -path './target/*' -not -path './*/target/*' -print0)
+syntax() {
+  while IFS= read -r -d '' file; do
+    case "$file" in
+      *.sh) bash -n "$file" ;;
+      *.py) python3 -c 'import sys; p=sys.argv[1]; compile(open(p,"rb").read(),p,"exec")' "$file" ;;
+    esac
+  done < <(find scripts evaluation tools benchmarks runtime crates -type d \( -name target -o -name .venv \) -prune -o -type f \( -name '*.sh' -o -name '*.py' \) -print0)
+}
 
-run_workspace "$ROOT/Cargo.toml" core
-run_workspace "$ROOT/runtime/Cargo.toml" runtime
-run_workspace "$ROOT/benchmarks/Cargo.toml" benchmark-contracts non-frozen-benchmarks
+# Check before a potentially long Rust build. Do not install into the
+# caller's Python environment or replace locally edited plotting scripts.
+check_tooling() {
+  if ! python3 -c 'import numpy, pandas, matplotlib.pyplot'; then
+    cat >&2 <<'HELP'
+The Middleware tests import plotting dependencies. From the repository root:
+  python3 -m venv .venv    # only if you need a new environment
+  source .venv/bin/activate
+  python3 -m pip install -r evaluation/middleware/plots/requirements.txt
+  make test-tooling
+HELP
+    return 1
+  fi
+}
 
-echo '=== repository whitespace check after cargo fmt ==='
-git diff --check
+tooling() {
+  syntax
+  local dataset plan
+  for dataset in s1 s3 s4; do
+    plan="benchmarks/corpora/vegeta-ethereum/$dataset/native-plan"
+    python3 tools/vegeta/validate-native-s3-implementation.py \
+      --manifest "evaluation/vegeta/$dataset-native-implementation-manifest.v1.json" \
+      --final-map "$plan/final-native-family-map.v2.json" \
+      --selector-map "$plan/selector-semantic-map.json"
+  done
+  python3 -m unittest discover -s tools/tests -p 'test_*.py'
+  (cd evaluation/middleware && python3 -m unittest discover -p 'test_*.py')
+}
 
-echo '=== Python evaluation/tooling unit tests ==='
-python3 -m unittest discover -s "$ROOT/tools/tests" -p 'test_*.py' -v
+integration() {
+  (cd benchmarks/cosmos-blockstm-s3 && go test -mod=readonly ./...)
+  cargo build --locked --manifest-path runtime/Cargo.toml -p acg-wasmd-scheduler-ffi --release
+  (
+    cd benchmarks/cosmos-wasmd-blockstm-s3
+    go test -mod=readonly ./...
+    CGO_ENABLED=1 go test -mod=readonly -tags acg_rust ./...
+  )
+}
 
-echo '=== Cosmos SDK access-replay Go unit tests ==='
-(
-  cd "$ROOT/benchmarks/cosmos-blockstm-s3"
-  GOTOOLCHAIN="$GO_TOOLCHAIN" GOFLAGS=-mod=mod go test ./...
-)
-
-echo '=== Rust ACG staticlib for Wasmd integration tests ==='
-cargo build --manifest-path "$ROOT/runtime/Cargo.toml" -p acg-wasmd-scheduler-ffi --release
-[[ -s "$ROOT/runtime/target/release/libacg_wasmd_scheduler_ffi.a" ]] || { echo 'missing Rust ACG staticlib' >&2; exit 3; }
-
-echo '=== Wasmd/WasmVM Go unit tests (stub and Rust-ACG bridge) ==='
-(
-  cd "$ROOT/benchmarks/cosmos-wasmd-blockstm-s3"
-  GOTOOLCHAIN="$GO_TOOLCHAIN" GOFLAGS=-mod=mod go test ./...
-  CGO_ENABLED=1 GOTOOLCHAIN="$GO_TOOLCHAIN" GOFLAGS=-mod=mod go test -tags acg_rust ./...
-)
-
-echo '=== ALL SYSTEM TESTS PASSED ==='
+if (( $# == 0 )); then set -- all; fi
+for group in "$@"; do
+  if [[ "$group" == all || "$group" == tooling ]]; then check_tooling; fi
+  case "$group" in
+    core) workspace Cargo.toml test ;;
+    runtime) workspace runtime/Cargo.toml test ;;
+    contracts) workspace benchmarks/Cargo.toml test ;;
+    check|fmt|all)
+      mode="$group"
+      if [[ "$group" == all ]]; then mode=test; fi
+      for manifest in Cargo.toml runtime/Cargo.toml benchmarks/Cargo.toml; do
+        workspace "$manifest" "$mode"
+      done
+      if [[ "$group" == check ]]; then syntax; fi
+      if [[ "$group" == all ]]; then tooling; integration; fi ;;
+    tooling) tooling ;;
+    integration) integration ;;
+    *) echo "Unknown validation group: $group" >&2; exit 2 ;;
+  esac
+done

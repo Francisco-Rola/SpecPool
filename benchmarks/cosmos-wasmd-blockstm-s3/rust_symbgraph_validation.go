@@ -8,6 +8,8 @@ import "sort"
 type rustCanonicalWriteIndex struct {
 	exact     map[accessID]int
 	locations map[storeID]map[string]int
+	// Allocated only after distinct concrete keys share a fingerprint.
+	previous map[accessID][]int
 }
 
 func newRustCanonicalWriteIndex() *rustCanonicalWriteIndex {
@@ -22,12 +24,24 @@ func (x *rustCanonicalWriteIndex) add(transaction int, writes writeSet) {
 		return
 	}
 	add := func(id accessID, loc writeLocation) {
-		x.exact[id] = transaction
 		keys := x.locations[loc.store]
 		if keys == nil {
 			keys = make(map[string]int)
 			x.locations[loc.store] = keys
 		}
+		// Before the first alias, a repeated fingerprint is an ordinary
+		// overwrite iff this exact store/key already has a writer. After an
+		// alias, conservatively check all writers for that fingerprint.
+		if prior, seen := x.exact[id]; seen {
+			_, sameKey := keys[string(loc.key)]
+			if !sameKey || x.previous[id] != nil {
+				if x.previous == nil {
+					x.previous = make(map[accessID][]int)
+				}
+				x.previous[id] = append(x.previous[id], prior)
+			}
+		}
+		x.exact[id] = transaction
 		keys[string(loc.key)] = transaction
 	}
 	for id, loc := range writes.exact {
@@ -50,6 +64,11 @@ func (x *rustCanonicalWriteIndex) invalidating(reader int, tracker *accessTracke
 	}
 	causes := make(map[int]struct{})
 	for id := range tracker.reads {
+		for _, writer := range x.previous[id] {
+			if rustWriterInvalid(writer, reader, visible, replayed) {
+				causes[writer] = struct{}{}
+			}
+		}
 		if writer, ok := x.exact[id]; ok && rustWriterInvalid(writer, reader, visible, replayed) {
 			causes[writer] = struct{}{}
 		}

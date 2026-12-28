@@ -343,3 +343,27 @@ fn apply_write_sets_locked(world: &mut WorldState, write_sets: &[StateWriteSet])
         }
     }
 }
+
+#[test]
+fn all_balances_masked_denomination_is_ignored_by_range_validation() {
+    // Construct the dependency directly. Issued receipts are immutable.
+    let world = SharedWorld::default();
+    let bob = Address::from("bob");
+    let dependencies = [ReadDependency::BankAllBalances {
+        address: bob.clone(),
+        base_balances: vec![],
+        masked_denoms: vec!["utest".into()],
+    }];
+    for amount in [10, 99] {
+        world
+            .write()
+            .balances
+            .insert((bob.clone(), "utest".into()), Uint128::new(amount));
+        assert!(validate_dependencies(&world, &dependencies).is_valid());
+    }
+    world
+        .write()
+        .balances
+        .insert((bob, "uusdc".into()), Uint128::new(1));
+    assert!(!validate_dependencies(&world, &dependencies).is_valid());
+}

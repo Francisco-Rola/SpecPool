@@ -25,7 +25,9 @@ func cBufferBytes(buffer C.AcgByteBuffer) []byte {
 	if buffer.ptr == nil || buffer.len == 0 {
 		return nil
 	}
-	return C.GoBytes(unsafe.Pointer(buffer.ptr), C.int(buffer.len))
+	// Borrow only until the deferred Rust free. Clone without narrowing
+	// size_t to C.int, including on 64-bit platforms.
+	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(buffer.ptr)), buffer.len)...)
 }
 
 func cBufferError(buffer C.AcgByteBuffer) error {

@@ -1,5 +1,17 @@
-# Benchmarks
+# Contracts, profiles and evaluators
 
-This tree contains the CosmWasm contracts, prepared symbolic profiles, historical trace corpora and the common Wasmd evaluator used by the paper artifact.
+Use [the experiment index](../evaluation/README.md) to select a workflow.
+This directory contains its inputs and the two Go evaluators.
 
-Canonical workload preparation and experiment entry points are documented in `evaluation/README.md`. Maintained ConflictLab paper grids live under `evaluation/grids/conflictlab/`; historical matrices retained only for regression tests live under `tools/tests/fixtures/conflictlab/`.
+| Location | Purpose |
+| --- | --- |
+| [contracts](contracts/) | CosmWasm contract workspace with synthetic fixtures and native workload ports |
+| [symbolic](symbolic/) | Access profiles consumed by the planner, including [source provenance](symbolic/native-s3/README.md) |
+| [corpora](corpora/) | Trace preparation notes and local inputs, with generated data excluded from Git |
+| [cosmos-blockstm-s3](cosmos-blockstm-s3/) | Cosmos SDK access replay |
+| [cosmos-wasmd-blockstm-s3](cosmos-wasmd-blockstm-s3/) | Wasmd contract execution, Rust planner integration, validation and comparisons |
+
+Run `make test-contracts` for the Rust packages and `make test-integration`
+for both Go modules. Preserve frozen contract source hashes and line windows.
+Current ConflictLab grids live in [evaluation](../evaluation/grids/conflictlab/).
+Historical regression matrices live in [test fixtures](../tools/tests/fixtures/conflictlab/).

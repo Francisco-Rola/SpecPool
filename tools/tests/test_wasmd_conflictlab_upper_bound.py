@@ -26,6 +26,8 @@ class ConflictLabWasmdUpperBoundTests(unittest.TestCase):
                     "8",
                     "--work-iterations",
                     "64",
+                    "--storage-rounds",
+                    "0",
                     "--payload-bytes",
                     "8",
                 ],

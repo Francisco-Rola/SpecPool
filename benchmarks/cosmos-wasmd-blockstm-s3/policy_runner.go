@@ -123,8 +123,7 @@ const (
 	fnvPrime64  = uint64(1099511628211)
 )
 
-// Different stores hashing to the same numeric ID are safe: they can only
-// create conservative false conflicts, never hide a same-store conflict.
+// Compact tracker identity. Concrete delta capture requires unambiguous store keys.
 func hashBytes(seed uint64, bz []byte) uint64 {
 	h := seed
 	for _, b := range bz {
@@ -161,17 +160,23 @@ func (r *storeIDRegistry) id(key storetypes.StoreKey) storeID {
 	}
 	id := storeIDFromName(key.Name())
 	r.ids[key] = id
-	// Hash collisions are conservatively treated as one store by access validation.
-	// Keep the first concrete StoreKey so transaction-local deltas can be captured.
-	if _, exists := r.keys[id]; !exists {
-		r.keys[id] = key
-	}
+	r.bind(id, key)
 	return id
+}
+
+// A nil binding is a permanent ambiguity marker, including across nested
+// cache merges. Delta capture must fail rather than apply a different store.
+func (r *storeIDRegistry) bind(id storeID, key storetypes.StoreKey) {
+	if previous, exists := r.keys[id]; exists && previous != key {
+		r.keys[id] = nil
+		return
+	}
+	r.keys[id] = key
 }
 
 func (r *storeIDRegistry) key(id storeID) (storetypes.StoreKey, bool) {
 	key, ok := r.keys[id]
-	return key, ok
+	return key, ok && key != nil
 }
 
 func (r *storeIDRegistry) merge(other *storeIDRegistry) {
@@ -184,9 +189,7 @@ func (r *storeIDRegistry) merge(other *storeIDRegistry) {
 		}
 	}
 	for id, key := range other.keys {
-		if _, ok := r.keys[id]; !ok {
-			r.keys[id] = key
-		}
+		r.bind(id, key)
 	}
 }
 

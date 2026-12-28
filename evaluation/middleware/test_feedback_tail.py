@@ -1,10 +1,10 @@
-import sys
 import unittest
-from pathlib import Path
+
 import numpy as np
+
+from plots.feedback_tail import tail_models
 from run_planning_scalability import configs
-sys.path.insert(0,str(Path(__file__).parent/'plots'))
-from plot_redesign import tail_models
+
 
 class FeedbackTailTests(unittest.TestCase):
     def test_saturated_overlap(self):

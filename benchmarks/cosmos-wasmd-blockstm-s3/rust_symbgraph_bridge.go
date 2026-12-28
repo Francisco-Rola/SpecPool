@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -440,8 +441,12 @@ func buildRustPlanRequest(block ExecutionBlock, estimatedCosts []uint32, profile
 	return rustPlanRequest{Epoch: block.BlockNumber, Transactions: transactions}, nil
 }
 
+// RustSymbGraphBridge must not be copied. One evaluator owns each block's
+// plan/execute/feedback sequence. The mutex additionally excludes overlapping
+// foreign calls and destruction, including calls from a shutdown goroutine.
 type RustSymbGraphBridge struct {
-	feedbackPending bool // Only the owning evaluator goroutine may access this bridge.
+	mu              sync.Mutex
+	feedbackPending bool
 	history         middlewareHistoryPredictor
 	ffi             rustSchedulerFFI
 	profiles        map[rustSymbolicProfileKey]struct{}
@@ -469,8 +474,25 @@ func NewRustSymbGraphBridgeWithPlanningAndDiagnostics(repoRoot, symbolicDir stri
 	return &RustSymbGraphBridge{ffi: ffi, profiles: config.Profiles}, nil
 }
 
+func (b *RustSymbGraphBridge) hasPendingFeedback() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.feedbackPending
+}
+
+func (b *RustSymbGraphBridge) setPendingFeedback(pending bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.feedbackPending = pending
+}
+
 func (b *RustSymbGraphBridge) Close() {
-	if b != nil && b.ffi != nil {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ffi != nil {
 		b.ffi.close()
 		b.ffi = nil
 	}
@@ -481,7 +503,12 @@ func (b *RustSymbGraphBridge) Plan(block ExecutionBlock, estimatedCosts []uint32
 }
 
 func (b *RustSymbGraphBridge) planWithFeedbackPairs(block ExecutionBlock, estimatedCosts []uint32, needPairs bool) (rustPlanResponse, error) {
-	if b == nil || b.ffi == nil {
+	if b == nil {
+		return rustPlanResponse{}, fmt.Errorf("Rust SymbGraph bridge is closed")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ffi == nil {
 		return rustPlanResponse{}, fmt.Errorf("Rust SymbGraph bridge is closed")
 	}
 	if b.feedbackPending {
@@ -504,7 +531,12 @@ func (b *RustSymbGraphBridge) planWithFeedbackPairs(block ExecutionBlock, estima
 }
 
 func (b *RustSymbGraphBridge) Feedback(request rustFeedbackRequest) (rustFeedbackResponse, error) {
-	if b == nil || b.ffi == nil {
+	if b == nil {
+		return rustFeedbackResponse{}, fmt.Errorf("Rust SymbGraph bridge is closed")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.ffi == nil {
 		return rustFeedbackResponse{}, fmt.Errorf("Rust SymbGraph bridge is closed")
 	}
 	return b.ffi.feedback(request)

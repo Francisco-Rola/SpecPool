@@ -1,5 +1,7 @@
 # Adaptive Conflict Graph — implementation summary
 
+These notes include historical evaluation metrics. Follow [architecture](architecture.md) for execution boundaries and [reproduction](reproducibility.md) for current campaign selection.
+
 ## System objective
 
 Adaptive Conflict Graph (ACG) moves as much smart-contract execution work as possible before the

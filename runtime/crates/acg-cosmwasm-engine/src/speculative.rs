@@ -151,8 +151,32 @@ pub struct SpeculativeExecutionTiming {
 /// because the observed predecessor state may have determined that failure.
 #[derive(Debug)]
 pub struct SpeculativeTxResult {
+    pub(crate) engine_identity: Arc<()>,
+    pub(crate) view: ReceiptView,
+}
+
+// Preserve field-style inspection without exposing a mutable receipt. The
+// engine consumes the authenticated wrapper, never an externally built view.
+impl std::ops::Deref for SpeculativeTxResult {
+    type Target = ReceiptView;
+
+    fn deref(&self) -> &Self::Target {
+        &self.view
+    }
+}
+
+/// Read-only through a receipt. A standalone view cannot be committed.
+///
+/// ```compile_fail
+/// use acg_cosmwasm_engine::SpeculativeTxResult;
+/// fn change(mut receipt: SpeculativeTxResult) {
+///     receipt.read_dependencies.clear();
+/// }
+/// ```
+#[derive(Debug)]
+pub struct ReceiptView {
     pub transaction_id: TransactionId,
-    /// Exact block context used to produce this receipt. Reuse is only valid for the same context.
+    /// Exact block context used to produce this receipt. Reuse requires compatible context (see BlockContext).
     pub block: BlockContext,
     /// Exact request used to produce this receipt. Reuse is only valid for the same request.
     pub request: ExecutionRequest,
@@ -162,7 +186,6 @@ pub struct SpeculativeTxResult {
     pub write_set: StateWriteSet,
     /// Phase 5E local execution timing used only for cost estimation and experiment records.
     pub execution_timing: SpeculativeExecutionTiming,
-    pub(crate) engine_identity: Arc<()>,
 }
 
 impl SpeculativeTxResult {

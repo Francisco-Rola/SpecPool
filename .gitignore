@@ -1,73 +1,51 @@
-/target
-/benchmarks/target
-/runtime/target
+# Builds, editors and development environments
 **/*.rs.bk
+*.orig
+*.profraw
+*.pyc
+*.rej
+*~
 .DS_Store
 .idea/
 .vscode/
-*.profraw
-
-/benchmark-results/
-
-__pycache__/
-*.pyc
-
-# Reconstructed public Ethereum/Vegeta corpora and RPC-derived characterization outputs
-# (large/generated; regenerate from tools/vegeta/ and tools/legacy-scripts/).
-benchmarks/corpora/vegeta-ethereum/**/blocks/
-benchmarks/corpora/vegeta-ethereum/**/corpus.jsonl
-benchmarks/corpora/vegeta-ethereum/**/manifest.json
-benchmarks/corpora/vegeta-ethereum/**/tx-traces/
-benchmarks/corpora/vegeta-ethereum/**/validation-report.json
-benchmarks/corpora/vegeta-ethereum/**/characterization/
-benchmarks/corpora/vegeta-ethereum/**/native-characterization/
-
-# Generated native translation plans (derived from reconstructed corpora/call caches).
-benchmarks/corpora/vegeta-ethereum/**/native-plan/
-# Generated execution bundles/concrete native traces and topology reports.
-benchmarks/corpora/vegeta-ethereum/**/native-execution/
-
-# Local build/recovery/profiler artifacts that are not source-of-truth repository inputs.
+/.venv-plots/
+/.venv/
 /benchmarks/cosmos-blockstm-s3/cosmos-blockstm-s3
 /benchmarks/cosmos-wasmd-blockstm-s3/cosmos-wasmd-blockstm-s3
-*.orig
-*.rej
-*~
-evaluation/vegeta/wasmd-pprof/*.pprof
 benchmarks/cosmos-wasmd-blockstm-s3/wasmd-blockstm-s3
+/benchmarks/target
+/runtime/target
+/target
+__pycache__/
+
+# Prepared trace inputs and generated reports
+benchmarks/corpora/vegeta-ethereum/**/blocks/
+benchmarks/corpora/vegeta-ethereum/**/characterization/
+benchmarks/corpora/vegeta-ethereum/**/corpus.jsonl
+benchmarks/corpora/vegeta-ethereum/**/manifest.json
+benchmarks/corpora/vegeta-ethereum/**/native-characterization/
+benchmarks/corpora/vegeta-ethereum/**/native-execution/
+benchmarks/corpora/vegeta-ethereum/**/native-plan/
+benchmarks/corpora/vegeta-ethereum/**/tx-traces/
+benchmarks/corpora/vegeta-ethereum/**/validation-report.json
+
+# Local benchmark results and campaign archives
+/benchmark-results/
+/final/
+evaluation/vegeta/wasmd-pprof/*.pprof
+/mw-*-compact.tar.gz
+/mw-*-upload.tar.gz
+/mw-local-plots.tar.gz
 mw-paper-primary-initial-compact.tar.gz
 
-# Middleware evaluation artifacts
-/BEACON_remaining_experiments.patch
-/mw-*-compact.tar.gz
-/benchmark-results/
-
-# Final Middleware campaign artifacts
-/BEACON_final_diagnostic_repetitions.patch
+# Historical local campaign patches and launchers
+/BEACON_between_block_feedback.patch
 /BEACON_final_campaign.sh
-/mw-*-compact.tar.gz
-/benchmark-results/
+/BEACON_final_diagnostic_repetitions.patch
+/BEACON_final_workloads_divergence.patch
 /BEACON_native_mix_sensitivity.patch
 /BEACON_plots.patch
-
-# Local plotting artifacts
-/.venv-plots/
-/mw-local-plots.tar.gz
-/benchmark-results/
-
-# Middleware redesign artifacts
+/BEACON_remaining_experiments.patch
 /BEACON_review_redesign.patch
-/mw-*-compact.tar.gz
-/mw-*-upload.tar.gz
-/benchmark-results/
-/.venv-plots/
-/BEACON_tail_and_plot_revision.patch
-/BEACON_between_block_feedback.patch
-
-# Final publication artifacts
-/BEACON_final_workloads_divergence.patch
-/mw-*-compact.tar.gz
-/mw-*-upload.tar.gz
-/benchmark-results/
-/.venv-plots/
 /BEACON_shuffled_ablation.patch
+/BEACON_tail_and_plot_revision.patch

@@ -1,10 +1,19 @@
-# Native matched scheduling experiment
+# Native Wasmd experiments
+
+| Workflow | Guide |
+| --- | --- |
+| Final native campaign, three timed repetitions | [Run configuration](FINAL_PUBLICATION.md) |
+| Plot existing measurements | [Figures and input formats](plots/README.md) |
+| Additional studies | [Adaptive selector](studies/ADAPTIVE_PILOT.md), [NativeMix](studies/NATIVE_MIX_SENSITIVITY.md), [shuffled ordering](studies/SHUFFLED_ABLATION.md) |
+| Earlier campaign designs and review notes | [Archive](archive/README.md) |
+
+## Matched smoke comparison and earlier five-sample workflow
 
 This experiment reconstructs **SpecPool's published Algorithm 1** (union-find connected components over involved contract instances; sequential candidate-order execution inside each component; independent group-local views). The comparator is `contract-reuse`, not the original SpecPool binary. Direct target sets are supplied from the synthetic plans; the input guard restricts the experiment to inspected native operations. The original bytecode/history predictor, fee/nonce ordering and parallel reconciliation are not reproduced. All modes share the Wasmd execution engine and reconciliation. The worker pool may migrate a group chain between workers. Do not label results end-to-end SpecPool throughput.
 
-## Run from the repository root
+### Run from the repository root
 
-Requires the repository's Go 1.26.5 toolchain, Rust/Cargo with wasm32-unknown-unknown, CGO, standard build dependencies, Python 3 and GNU coreutils. No Ethereum data or RPC. Start with a clean branch and commit the applied patch before paper runs.
+Requires the repository's Go 1.26.5 toolchain, Rust/Cargo with wasm32-unknown-unknown, CGO, standard build dependencies, Python 3 and GNU coreutils. No Ethereum data or RPC. Use a clean, recorded revision for paper runs.
 
 ```bash
 # Pure grouping tests (also runnable with older Go)
@@ -26,6 +35,8 @@ PAPER_EVAL_PROFILE=paper OUT="$PWD/benchmark-results/mw-controls" bash evaluatio
 Defaults for paper: 20 blocks, 384 transactions/block, five samples, workers 1,2,4,8; smoke: 2 blocks, 24 transactions, one sample, workers 1,2. Override BLOCKS_OVERRIDE, TX_OVERRIDE, SAMPLES_OVERRIDE, WORKERS_OVERRIDE if necessary, consistently for all variants; do not pool mismatched configurations. `RUN_PAIR_DIAGNOSTICS=0` skips the separate diagnostics pass. `ITER_PER_NS` can be set to the machine-specific calibrated value; otherwise calibrated once. Keep clean environment and identical machine/load; save hardware and toolchain details and the git commit. The runner alternates relative variant order between workloads, not within each sample; repeat reversed order if drift is suspected. No live consensus is exercised.
 
 ## Outputs and interpretation
+
+This earlier workflow uses a simpler overlap model. See [feedback accounting](../../docs/reproducibility.md#metrics) for the final native campaign.
 
 The runner stores manifests/hashes, binary hash, raw per-block JSONL, process resource logs, sample summaries and mean/SD summaries (`timing-samples.csv`, `timing-summary.csv`, `pairs-samples.csv`, `pairs-summary.csv`). It rejects missing/duplicate/mismatched samples, inconsistent replay accounting and non-serial-equivalent final states. This gate establishes state equivalence, not proof of every transaction output. Separate pair diagnostic runs compare transitive schedule constraints against concrete canonical conflicts; they are NOT the raw prediction precision/recall values of the original paper. Tail(C) is modeled overlap, post + max(0, pre-C), at absolute and serial-normalized windows; feedback-inclusive sensitivity is also reported. Use absolute timing, reuse/replay and resource costs alongside Tail, and report variation across samples. Use the existing original prediction plot to motivate the mechanism; do not imply it measured SpecPool directly. Fully contended single-lane ConflictLab is a negative control; report losses as well as wins. Large-window post-only results may be similar; the hypothesis concerns exposed concurrency and pre-execution time under finite windows. No measured performance numbers are included in this patch.
 

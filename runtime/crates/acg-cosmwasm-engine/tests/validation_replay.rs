@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use acg_cosmwasm_engine::{
     Address, BlockContext, CanonicalTransaction, CanonicalTxDisposition, CodeId, CosmWasmEngine,
-    ExecutionOutcome, ExecutionRequest, NativeCallContext, NativeContract, ReadDependency,
-    SpeculativeTxResult, TransactionId, ValidationConflict,
+    ExecutionOutcome, ExecutionRequest, NativeCallContext, NativeContract, SpeculativeTxResult,
+    TransactionId, ValidationConflict,
 };
 use cosmwasm_std::{
     to_json_binary, Binary, Coin, Empty, Env, MessageInfo, Reply, ReplyOn, Response, SubMsg,
@@ -539,46 +539,6 @@ fn all_balances_new_denomination_invalidates() {
         .set_balance("bob", &[Coin::new(5_u128, "uusdc")])
         .unwrap();
     assert!(!engine.validate_speculative(&receipt).unwrap().is_valid());
-}
-
-#[test]
-fn all_balances_masked_denomination_is_ignored_by_range_validation() {
-    let engine = CosmWasmEngine::default();
-    let code_id = register_fixture(&engine);
-    let contract = instantiate_fixture(&engine, code_id);
-    engine
-        .set_balance("bob", &[Coin::new(10_u128, "utest")])
-        .unwrap();
-    let mut receipt = speculate(
-        &engine,
-        &engine.snapshot(),
-        0,
-        request(
-            10,
-            &contract,
-            json!({"action":"observe_all_balances","owner":"bob"}),
-        ),
-    );
-    receipt
-        .read_dependencies
-        .retain_mut(|dependency| match dependency {
-            ReadDependency::BankAllBalances {
-                base_balances,
-                masked_denoms,
-                ..
-            } => {
-                base_balances.retain(|(denom, _)| denom != "utest");
-                masked_denoms.push("utest".to_owned());
-                true
-            }
-            ReadDependency::ContractMetadata { .. } => true,
-            _ => false,
-        });
-
-    engine
-        .set_balance("bob", &[Coin::new(99_u128, "utest")])
-        .unwrap();
-    assert!(engine.validate_speculative(&receipt).unwrap().is_valid());
 }
 
 #[test]
@@ -1118,4 +1078,129 @@ fn metrics_rates_are_well_defined() {
         0.0
     );
     assert_eq!(metrics.replay_rate(0), 0.0);
+}
+
+#[test]
+fn generated_candidate_orders_match_serial_execution() {
+    use acg_cosmwasm_engine::{ParallelExecutionConfig, SpeculativeWave};
+    // Exhaust all six orderings and every subset of three predictions.
+    // Two writers to one key distinguish overwrite order from mere membership.
+    for workers in [1, 3] {
+        let serial = CosmWasmEngine::default();
+        let parallel = CosmWasmEngine::default();
+        let address = instantiate_fixture(&serial, register_fixture(&serial));
+        assert_eq!(
+            address,
+            instantiate_fixture(&parallel, register_fixture(&parallel))
+        );
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            for mask in 0..8 {
+                let requests = [
+                    request(
+                        10,
+                        &address,
+                        json!({"action":"blind_write","key":"x","value":"A"}),
+                    ),
+                    request(
+                        11,
+                        &address,
+                        json!({"action":"blind_write","key":"x","value":"B"}),
+                    ),
+                    request(12, &address, json!({"action":"read_then_write","key":"x"})),
+                ];
+                let predicted: Vec<_> = (0..3)
+                    .filter(|i| mask & (1 << i) != 0)
+                    .enumerate()
+                    .map(|(pos, i)| canonical(pos as u32, requests[i].clone()))
+                    .collect();
+                let waves = if predicted.is_empty() {
+                    vec![]
+                } else {
+                    vec![SpeculativeWave::new(
+                        predicted
+                            .iter()
+                            .map(CanonicalTransaction::transaction_id)
+                            .collect(),
+                    )]
+                };
+                let before = parallel.snapshot();
+                let prepared = parallel
+                    .preexecute_dependency_plan(
+                        ParallelExecutionConfig { workers },
+                        predicted,
+                        waves,
+                        vec![],
+                    )
+                    .unwrap();
+                assert!(before.same_world_state(&parallel.snapshot()));
+                let decided: Vec<_> = order
+                    .iter()
+                    .enumerate()
+                    .map(|(pos, &i)| canonical(pos as u32, requests[i].clone()))
+                    .collect();
+                let result = parallel
+                    .reconcile_prepared_block(decided.clone(), prepared)
+                    .unwrap();
+                let metrics = result.speculative;
+                assert_eq!(
+                    metrics.reused_results
+                        + metrics.replayed_transactions
+                        + metrics.canonical_transactions,
+                    3
+                );
+                assert_eq!(result.transactions.len(), decided.len());
+                for (tx, actual) in decided.into_iter().zip(result.transactions) {
+                    let expected = serial.execute_request(tx.block, tx.request).unwrap();
+                    let actual = actual.result.unwrap();
+                    assert_eq!(actual.transaction_id, expected.transaction_id);
+                    assert_eq!(actual.events, expected.events);
+                    assert_eq!(actual.data, expected.data);
+                }
+                assert!(
+                    serial.snapshot().same_world_state(&parallel.snapshot()),
+                    "workers={workers} order={order:?} mask={mask}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn receipt_context_assumes_position_independent_contracts() {
+    let candidate = block(0);
+    let mut decided = block(1);
+    assert_ne!(candidate.transaction_index, decided.transaction_index);
+    assert!(candidate.receipt_reuse_compatible_with(&decided));
+    decided.time_nanos += 1;
+    assert!(!candidate.receipt_reuse_compatible_with(&decided));
+}
+
+#[test]
+fn cloned_handles_serialize_canonical_increments() {
+    let engine = CosmWasmEngine::default();
+    let contract = instantiate_fixture(&engine, register_fixture(&engine));
+    let start = std::sync::Barrier::new(4);
+    std::thread::scope(|scope| {
+        for worker in 0..4 {
+            let client = engine.clone();
+            let start = &start;
+            let address = &contract;
+            scope.spawn(move || {
+                start.wait();
+                for i in 0..16 {
+                    let id = 100 + worker * 16 + i;
+                    let req = request(id, address, json!({"action":"increment"}));
+                    execute(&client, i as u32, req);
+                }
+            });
+        }
+    });
+    assert_eq!(read_u64(engine.raw_storage(&contract, b"count")), 64);
 }

@@ -459,10 +459,18 @@ fn fast_predicate_agrees_with_detailed_evaluation_for_mixed_clauses() {
     for left in &inputs {
         for right in &inputs {
             for instance in [InstanceId(1), InstanceId(2)] {
-                let expected = pred.evaluate_detailed(InstanceId(1), left, instance, right).result;
+                let expected = pred
+                    .evaluate_detailed(InstanceId(1), left, instance, right)
+                    .result;
                 seen.insert(expected);
-                assert_eq!(pred.evaluate(InstanceId(1), left, instance, right), expected);
-                assert_eq!(pred.evaluate(InstanceId(1), left, instance, right), expected);
+                assert_eq!(
+                    pred.evaluate(InstanceId(1), left, instance, right),
+                    expected
+                );
+                assert_eq!(
+                    pred.evaluate(InstanceId(1), left, instance, right),
+                    expected
+                );
             }
         }
     }
@@ -481,18 +489,39 @@ fn middleware_indexed_predicates_match_scalar_for_mixed_clauses() {
     );
     cross_instance.require_same_contract_instance = false;
     let templates = vec![
-        clause(input_equality("account", "recipient"), ("true", DependencyKind::None)),
-        clause(input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
-            ("lines is non-empty", DependencyKind::Input)),
-        clause(KeyMatch::WholeResource, ("enabled == true", DependencyKind::Input)),
-        clause(KeyMatch::Unresolved, ("enabled == true", DependencyKind::Input)),
-        PredicateTemplate { clauses: vec![
-            predicate_clause(input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
-                ("lines is non-empty", DependencyKind::Input), ClauseResolution::Conditional, Vec::new()),
-            predicate_clause(input_equality("account", "recipient"),
-                ("state.balance > 0", DependencyKind::State), ClauseResolution::Conditional, Vec::new()),
-            cross_instance,
-        ] },
+        clause(
+            input_equality("account", "recipient"),
+            ("true", DependencyKind::None),
+        ),
+        clause(
+            input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
+            ("lines is non-empty", DependencyKind::Input),
+        ),
+        clause(
+            KeyMatch::WholeResource,
+            ("enabled == true", DependencyKind::Input),
+        ),
+        clause(
+            KeyMatch::Unresolved,
+            ("enabled == true", DependencyKind::Input),
+        ),
+        PredicateTemplate {
+            clauses: vec![
+                predicate_clause(
+                    input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
+                    ("lines is non-empty", DependencyKind::Input),
+                    ClauseResolution::Conditional,
+                    Vec::new(),
+                ),
+                predicate_clause(
+                    input_equality("account", "recipient"),
+                    ("state.balance > 0", DependencyKind::State),
+                    ClauseResolution::Conditional,
+                    Vec::new(),
+                ),
+                cross_instance,
+            ],
+        },
     ];
     let bindings: Vec<_> = (0..32).map(|i| {
         let value = match i % 5 {
@@ -506,19 +535,32 @@ fn middleware_indexed_predicates_match_scalar_for_mixed_clauses() {
         };
         (InstanceId((i % 3) as u32), InputBindings::from_value(value))
     }).collect();
-    let inputs: Vec<_> = bindings.iter().map(|(instance, binding)| (*instance, binding)).collect();
+    let inputs: Vec<_> = bindings
+        .iter()
+        .map(|(instance, binding)| (*instance, binding))
+        .collect();
     for template in templates {
         let pred = CompiledPredicate::compile(&template);
-        for (left, right, same) in [(&inputs[..], &inputs[..], true), (&inputs[..13], &inputs[13..], false)] {
+        for (left, right, same) in [
+            (&inputs[..], &inputs[..], true),
+            (&inputs[..13], &inputs[13..], false),
+        ] {
             let mut scalar = Vec::new();
             for (i, &(li, lb)) in left.iter().enumerate() {
                 for (j, &(ri, rb)) in right.iter().enumerate() {
-                    if same && j <= i { continue; }
+                    if same && j <= i {
+                        continue;
+                    }
                     let result = pred.evaluate(li, lb, ri, rb);
-                    if result != PredicateResult::False { scalar.push((i, j, result)); }
+                    if result != PredicateResult::False {
+                        scalar.push((i, j, result));
+                    }
                 }
             }
-            assert_eq!(pred.indexed_nonfalse_pairs(left, right, same).unwrap(), scalar);
+            assert_eq!(
+                pred.indexed_nonfalse_pairs(left, right, same).unwrap(),
+                scalar
+            );
         }
     }
 }
@@ -526,7 +568,8 @@ fn middleware_indexed_predicates_match_scalar_for_mixed_clauses() {
 #[test]
 fn middleware_indexed_predicates_bound_scratch_memory() {
     let pred = CompiledPredicate::compile(&clause(
-        input_equality("account", "account"), ("true", DependencyKind::None),
+        input_equality("account", "account"),
+        ("true", DependencyKind::None),
     ));
     let binding = InputBindings::from_value(json!({"account": "alice"}));
     let small = vec![(InstanceId(1), &binding); 2];
@@ -534,40 +577,62 @@ fn middleware_indexed_predicates_bound_scratch_memory() {
     assert!(pred.indexed_nonfalse_pairs(&small, &small, true).is_none());
     let indexed = pred.indexed_nonfalse_pairs(&large, &large, true).unwrap();
     assert_eq!(indexed.len(), 1025 * 1024 / 2);
-    assert!(indexed.iter().all(|&(i, j, result)| i < j && result == PredicateResult::True));
-    assert!(indexed.windows(2).all(|p| (p[0].0, p[0].1) < (p[1].0, p[1].1)));
+    assert!(indexed
+        .iter()
+        .all(|&(i, j, result)| i < j && result == PredicateResult::True));
+    assert!(indexed
+        .windows(2)
+        .all(|p| (p[0].0, p[0].1) < (p[1].0, p[1].1)));
     assert!(pred.indexed_nonfalse_pairs(&[], &small, false).is_none());
 }
 
 #[test]
 fn middleware_indexed_predicates_above_old_limit_match_scalar() {
-    let template = PredicateTemplate { clauses: vec![
-        predicate_clause(input_equality("account", "recipient"),
-            ("enabled == true", DependencyKind::Input), ClauseResolution::Conditional, Vec::new()),
-        predicate_clause(input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
-            ("state.balance > 0", DependencyKind::State), ClauseResolution::Conditional, Vec::new()),
-    ] };
+    let template = PredicateTemplate {
+        clauses: vec![
+            predicate_clause(
+                input_equality("account", "recipient"),
+                ("enabled == true", DependencyKind::Input),
+                ClauseResolution::Conditional,
+                Vec::new(),
+            ),
+            predicate_clause(
+                input_equality("(lines[i].warehouse, lines[i].item)", "(warehouse, item)"),
+                ("state.balance > 0", DependencyKind::State),
+                ClauseResolution::Conditional,
+                Vec::new(),
+            ),
+        ],
+    };
     let pred = CompiledPredicate::compile(&template);
     // Sparse true and unknown pairs, multi-clause/asymmetric equality, two instances.
-    let bindings: Vec<_> = (0..1025).map(|i| {
-        let mut v = json!({"account": i % 37, "recipient": (i + 1) % 37,
+    let bindings: Vec<_> = (0..1025)
+        .map(|i| {
+            let mut v = json!({"account": i % 37, "recipient": (i + 1) % 37,
             "enabled": i % 3 != 0, "warehouse": i % 13, "item": 7,
             "lines": [{"warehouse": i % 13,"item":7}]});
-        if i % 19 == 0 { v.as_object_mut().unwrap().remove("recipient"); }
-        (InstanceId((i % 2) as u32), InputBindings::from_value(v))
-    }).collect();
-    let left: Vec<_> = bindings.iter().map(|(i,b)| (*i,b)).collect();
+            if i % 19 == 0 {
+                v.as_object_mut().unwrap().remove("recipient");
+            }
+            (InstanceId((i % 2) as u32), InputBindings::from_value(v))
+        })
+        .collect();
+    let left: Vec<_> = bindings.iter().map(|(i, b)| (*i, b)).collect();
     let right: Vec<_> = left.iter().rev().copied().collect();
-    for (r, same) in [(&left[..],true),(&right[..],false)] {
-        let indexed = pred.indexed_nonfalse_pairs(&left,r,same).unwrap();
+    for (r, same) in [(&left[..], true), (&right[..], false)] {
+        let indexed = pred.indexed_nonfalse_pairs(&left, r, same).unwrap();
         let mut scalar = Vec::new();
-        for (i,&(li,lb)) in left.iter().enumerate() {
-            for (j,&(ri,rb)) in r.iter().enumerate() {
-                if same && j <= i { continue; }
-                let result = pred.evaluate(li,lb,ri,rb);
-                if result != PredicateResult::False { scalar.push((i,j,result)); }
+        for (i, &(li, lb)) in left.iter().enumerate() {
+            for (j, &(ri, rb)) in r.iter().enumerate() {
+                if same && j <= i {
+                    continue;
+                }
+                let result = pred.evaluate(li, lb, ri, rb);
+                if result != PredicateResult::False {
+                    scalar.push((i, j, result));
+                }
             }
         }
-        assert_eq!(indexed,scalar);
+        assert_eq!(indexed, scalar);
     }
 }
