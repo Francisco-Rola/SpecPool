@@ -2129,7 +2129,7 @@ func vegetaValidateBatch(
 }
 
 // ariaRule2ForwardFallbacks implements Aria's Rule 2 exactly at the access-set
-// level used by the attached Vegeta repository: a later transaction aborts on
+// level used by the Vegeta implementation: a later transaction aborts on
 // WAW, or when it has both RAW and WAR dependencies against earlier TIDs.
 func ariaRule2ForwardFallbacks(trackers []*accessTracker) (map[int]struct{}, uint64) {
 	fallbacks := make(map[int]struct{})
@@ -2528,7 +2528,7 @@ func executeAriaFallbackReadyDAG(
 	return results, order, attempts, validationNanos, diag, false, nil
 }
 
-// AriaFBRunner adapts the attached repository's AriaFB mechanism to Wasmd:
+// AriaFBRunner adapts AriaFB to Wasmd:
 // execute one Aria batch on the block-start snapshot, accept Rule-2 survivors in
 // a serialization order consistent with that snapshot, and send Rule-2 aborts
 // through a hot-chain-prioritized dependency-DAG fallback replay. The fallback
@@ -2672,7 +2672,7 @@ func (r *AriaFBRunner) Run(ctx context.Context, ms storetypes.MultiStore, txs []
 	return results, ctx.Err()
 }
 
-// VegetaRunner ports the attached repository's SpeculateMod + ParallelMod
+// VegetaRunner ports Vegeta's SpeculateMod + ParallelMod
 // semantics to the same Wasmd/Cosmos substrate. Pre-consensus execution is used
 // only to discover actual accesses, sort all point-key dependency chains from
 // longest to shortest (Algorithm 1), and build the dependency matrix. After consensus every transaction is replayed in

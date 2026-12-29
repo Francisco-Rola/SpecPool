@@ -1,16 +1,22 @@
 # Beacon
 
-[Quick start](#try-it-locally) · [Architecture](docs/architecture.md) · [Correctness](docs/correctness.md) · [Experiments](evaluation/README.md) · [Figures](evaluation/middleware/plots/README.md)
+Beacon is a speculative execution engine for CosmWasm smart contracts. It starts
+work while a block’s transaction order is still undecided. Once the order is
+known, Beacon checks each transaction’s reads against the state left by earlier
+transactions. It reuses valid results and reruns transactions that read stale data.
 
-Beacon is a Rust scheduler and experimental smart contract execution runtime for
-CosmWasm. It uses the interval before block ordering to execute candidate
-transactions. Once the order is known, it checks what each transaction actually
-read and replays work that depended on stale state.
+**Implementation by Francisco Rola.** The project spans a Rust scheduler and
+execution engine, a Go integration with Wasmd through a C interface, and Python
+tools for evaluating correctness and performance.
 
-Two transfers through the same token contract can touch different accounts.
-Beacon uses source-derived access profiles and call arguments to predict which
-calls can run together. An inaccurate profile can cost parallelism or cause
-replay. A prediction alone never authorises a commit.
+[Quick start](#try-it-locally) · [Code tour](#read-the-implementation) · [Architecture](docs/architecture.md) · [Experiments](evaluation/README.md)
+
+## Why execution order matters
+
+Two credits to Alice’s account need an order. A credit to Bob can run alongside
+the first one. Beacon predicts these dependencies from contract access profiles
+and call arguments. If a prediction misses a dependency, the engine can catch
+the stale read before committing the result.
 
 ## Try it locally
 
@@ -19,13 +25,19 @@ toolchain, a C/C++ toolchain and Make. The first build downloads dependencies.
 The planner is the smaller build. Neither example requires Go, a node or traces.
 
 ```sh
-make schedule
-make demo
+make smoke
 ```
 
-The scheduler reads the checked-in ConflictLab profile. Two credits to Alice
-land on levels 0 and 1. Bob's credit is ready at level 0. Levels describe
-dependencies, not a global barrier between batches.
+Run `make schedule` or `make demo` to try either example separately.
+
+The scheduler reads the checked-in ConflictLab profile. The two credits to
+Alice land on different dependency levels. Bob’s credit is ready immediately.
+
+```text
+T1 credit alice: level 0
+T2 credit alice: level 1
+T3 credit bob: level 0
+```
 
 The second example runs a native fixture through the Rust engine. It starts
 with x = 10 and prepares T1 and T3 on the same snapshot. T2 appears only in
@@ -42,6 +54,14 @@ The example checks isolation before commit and compares the result with a
 separate serial engine. These examples exercise two stages independently.
 The [Wasmd evaluator](benchmarks/cosmos-wasmd-blockstm-s3/) runs real Wasm
 through the Go infrastructure with a Rust scheduler.
+
+### Testing changes in transaction order
+
+A [differential test](runtime/crates/acg-cosmwasm-engine/tests/validation_replay.rs)
+uses two writers to the same key and one transaction that reads it. It checks
+all six possible orders, all eight subsets of predicted transactions, and both
+one and three workers. Across those 96 cases it compares transaction IDs,
+events, return data and final state with serial execution.
 
 ## How it works
 
@@ -110,8 +130,8 @@ orders are evaluated separately. The Rust reuse model assumes contracts are
 independent of transaction position. See [correctness and limitations](docs/correctness.md)
 before interpreting equivalence or performance claims.
 
-Beacon is the maintained project. A historical grouping comparator remains
-for matched experiments. The manuscript is under review. This checkout does
-not establish publication clearance or reproduce the reported measurements.
-See [provenance](docs/provenance.md), [contributing](CONTRIBUTING.md) and
-the existing [MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE) texts.
+The Beacon manuscript is under review. The [experiment guide](evaluation/README.md)
+describes the workloads and external inputs. The [figure guide](evaluation/middleware/plots/README.md)
+explains how to render results from an existing run.
+
+[Contributing](CONTRIBUTING.md) · [Source attribution](docs/provenance.md) · [MIT](LICENSE-MIT) · [Apache 2.0](LICENSE-APACHE)

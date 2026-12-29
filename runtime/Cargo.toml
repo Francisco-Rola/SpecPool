@@ -34,7 +34,7 @@ acg-evaluation = { path = "crates/acg-evaluation" }
 acg-benchmark-harness = { path = "crates/acg-benchmark-harness" }
 acg-miniwarehouse-workload = { path = "crates/acg-miniwarehouse-workload" }
 
-# Stable CosmWasm 2.x host interface. The uploaded fork was based on 2.0.0-rc.1.
+# Stable CosmWasm 2.x host interface. The historical CosmosSE fork was based on 2.0.0-rc.1.
 cosmwasm-std = { version = "=2.0.9", default-features = false, features = ["std", "iterator"] }
 cosmwasm-vm = { version = "=2.0.9", default-features = false, features = ["iterator", "cranelift"] }
 serde = { version = "=1.0.210", features = ["derive"] }

@@ -1,14 +1,14 @@
-# Audit of the uploaded CosmosSE CosmWasm fork
+# Audit of the CosmosSE CosmWasm fork
 
 ## Source and scope
 
-The audit used the uploaded `cosmosSE-master.zip`, whose archive comment identifies commit
-`b4c775cc0146ffda35361485e9897de0d63fff85`. The user indicated that relevant experimental changes
-were concentrated in `packages/vm`; dependencies in `packages/std` and `packages/crypto` were also
-inspected where the VM depended on fork-specific behavior.
+This audit covers CosmosSE commit `b4c775cc0146ffda35361485e9897de0d63fff85`,
+as identified by the archive comment in `cosmosSE-master.zip`. It focuses on
+`packages/vm` and the fork-specific behavior it uses in `packages/std` and
+`packages/crypto`.
 
-The goal was not to certify consensus safety. It was to identify which parts should be retained for
-an execution-only research engine and which experimental code should not be migrated.
+The audit assessed which components to retain in an execution-only research
+engine. Consensus safety was outside its scope.
 
 ## Main findings
 
@@ -103,7 +103,7 @@ The first extracted engine is intentionally correctness-oriented:
 - there is no parallel execution or MVCC yet;
 - `EngineApi` uses deterministic UTF-8 address canonicalization rather than a chain-specific codec.
 
-The engine uses published CosmWasm 2.0.9 rather than the uploaded 2.0.0 release candidate. The
+The engine uses published CosmWasm 2.0.9 rather than the fork’s 2.0.0 release candidate. The
 2.0.9 choice is intentional: versions before 2.0.6 are affected by the 2024 VM gas-mispricing
 advisory. These remaining limitations are explicit extension points and do not require modifying
 `cosmwasm-vm`.

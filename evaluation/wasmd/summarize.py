@@ -1024,7 +1024,7 @@ def render(
     ]
     if not rust_acg_only:
         lines += [
-            "  * AriaFB ports the attached repository's exact Rule-2 abort condition and completion-driven hot-chain DAG fallback to Wasmd (successors launch as soon as their last predecessor completes).",
+            "  * AriaFB implements the Rule-2 abort condition and completion-driven hot-chain DAG fallback to Wasmd (successors launch as soon as their last predecessor completes).",
             "  * AriaFB replay-tps includes its initial post-consensus batch, Rule-2 analysis/fallback, intrinsic Wasmd safety replay, and any whole-block canonical restoration required to commit historical state; the restoration remains separately reported.",
             "  * Vegeta ports Algorithm 1 full longest-to-shortest dependency-chain ordering, BuildDAG dependency classes, Rule-2 replay batches, and access-change handling to Wasmd.",
             "  * Vegeta replay-tps includes Algorithm-3 validation, intrinsic re-execution, and any historical-state fallback required by this fixed-history evaluator; intrinsic and evaluator-required fallback counters remain separate.",

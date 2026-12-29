@@ -5,7 +5,7 @@
 | Final native campaign, three timed repetitions | [Run configuration](FINAL_PUBLICATION.md) |
 | Plot existing measurements | [Figures and input formats](plots/README.md) |
 | Additional studies | [Adaptive selector](studies/ADAPTIVE_PILOT.md), [NativeMix](studies/NATIVE_MIX_SENSITIVITY.md), [shuffled ordering](studies/SHUFFLED_ABLATION.md) |
-| Earlier campaign designs and review notes | [Archive](archive/README.md) |
+| Earlier campaign designs | [Archive](archive/README.md) |
 
 ## Matched smoke comparison and earlier five-sample workflow
 
@@ -38,7 +38,7 @@ Defaults for paper: 20 blocks, 384 transactions/block, five samples, workers 1,2
 
 This earlier workflow uses a simpler overlap model. See [feedback accounting](../../docs/reproducibility.md#metrics) for the final native campaign.
 
-The runner stores manifests/hashes, binary hash, raw per-block JSONL, process resource logs, sample summaries and mean/SD summaries (`timing-samples.csv`, `timing-summary.csv`, `pairs-samples.csv`, `pairs-summary.csv`). It rejects missing/duplicate/mismatched samples, inconsistent replay accounting and non-serial-equivalent final states. This gate establishes state equivalence, not proof of every transaction output. Separate pair diagnostic runs compare transitive schedule constraints against concrete canonical conflicts; they are NOT the raw prediction precision/recall values of the original paper. Tail(C) is modeled overlap, post + max(0, pre-C), at absolute and serial-normalized windows; feedback-inclusive sensitivity is also reported. Use absolute timing, reuse/replay and resource costs alongside Tail, and report variation across samples. Use the existing original prediction plot to motivate the mechanism; do not imply it measured SpecPool directly. Fully contended single-lane ConflictLab is a negative control; report losses as well as wins. Large-window post-only results may be similar; the hypothesis concerns exposed concurrency and pre-execution time under finite windows. No measured performance numbers are included in this patch.
+The runner stores manifests/hashes, binary hash, raw per-block JSONL, process resource logs, sample summaries and mean/SD summaries (`timing-samples.csv`, `timing-summary.csv`, `pairs-samples.csv`, `pairs-summary.csv`). It rejects missing/duplicate/mismatched samples, inconsistent replay accounting and non-serial-equivalent final states. This gate establishes state equivalence, not proof of every transaction output. Separate pair diagnostic runs compare transitive schedule constraints against concrete canonical conflicts; they are NOT the raw prediction precision/recall values of the original paper. Tail(C) is modeled overlap, post + max(0, pre-C), at absolute and serial-normalized windows; feedback-inclusive sensitivity is also reported. Use absolute timing, reuse/replay and resource costs alongside Tail, and report variation across samples. Use the existing original prediction plot to motivate the mechanism; do not imply it measured SpecPool directly. Fully contended single-lane ConflictLab is a negative control; report losses as well as wins. Large-window post-only results may be similar; the hypothesis concerns exposed concurrency and pre-execution time under finite windows.
 
 ## Indexed feedback and oracle separation
 

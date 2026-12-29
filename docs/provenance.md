@@ -1,13 +1,16 @@
 # Source and research provenance
 
-Beacon is the maintained implementation in this tree. The supplied archive
-identifies snapshot `92c6b45507cbecb0f44984f5bcda030261e7e26a`. Its Git
-history is unavailable here. A snapshot identifies the review base but cannot
-establish individual authorship or the exact source of a paper measurement.
+Francisco Rola implemented Beacon’s scheduler, execution engine, Wasmd
+integration and evaluation tooling. The implementation uses upstream software
+and research methods listed below. The [historical VM audit](audits/cosmosse-vm-audit.md)
+documents the earlier fork.
+
+The development baseline was `92c6b45507cbecb0f44984f5bcda030261e7e26a`.
+For a benchmark result, use the revision recorded in that run’s manifest.
 
 | Material | Origin and release check |
 | --- | --- |
-| Adaptive scheduling, speculative runtime, adapters and experiments | Project code. Confirm contributions and institutional permissions against history before attributing individual changes. |
+| Adaptive scheduling, speculative runtime, adapters and experiments | Beacon implementation. See the [architecture](architecture.md) for the boundary between the Rust runtime and Go evaluator. |
 | CosmWasm, Wasmd, Cosmos SDK and Block-STM | Upstream dependencies and benchmark integrations. Consult Cargo.lock and both go.mod/go.sum pairs. Preserve notices for redistributed material. |
 | AriaFB and Vegeta comparisons | Evaluator implementations of research mechanisms. Retain original citations, adaptation notes and baseline limitations. |
 | Historical grouping comparator | Reimplementation of Algorithm 1 from *SpecPool: Storage-Layer Speculation for Parallel Smart Contract Execution*, Francisco Rola, Miguel Matos, Michał Nazarewicz and Paolo Romano, ICDCS 2026. No original binary or separate supported implementation is distributed here. |

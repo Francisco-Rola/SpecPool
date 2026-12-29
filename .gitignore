@@ -49,3 +49,6 @@ mw-paper-primary-initial-compact.tar.gz
 /BEACON_review_redesign.patch
 /BEACON_shuffled_ablation.patch
 /BEACON_tail_and_plot_revision.patch
+
+# Local manuscript revision notes
+/evaluation/middleware/archive/reviewer_concerns.txt
