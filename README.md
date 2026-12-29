@@ -1,22 +1,25 @@
-# Beacon
+# SpecPool (Extended)
 
-Beacon is a speculative execution engine for CosmWasm smart contracts. It starts
-work while a block’s transaction order is still undecided. Once the order is
-known, Beacon checks each transaction’s reads against the state left by earlier
-transactions. It reuses valid results and reruns transactions that read stale data.
+A speculative execution engine for CosmWasm smart contracts. It starts work
+before consensus fixes the transaction order, then checks each transaction’s
+reads against the state left by earlier transactions. If a read is stale, the
+engine reruns that transaction.
 
-**Implementation by Francisco Rola.** The project spans a Rust scheduler and
-execution engine, a Go integration with Wasmd through a C interface, and Python
-tools for evaluating correctness and performance.
+This repository extends [SpecPool: Storage-Layer Speculation for Parallel Smart Contract Execution](https://ieeexplore.ieee.org/abstract/document/11619058),
+published at **IEEE ICDCS 2026**.
+
+## What changed
+
+The original SpecPool algorithm groups transactions that touch the same
+contract. Two transfers through a token contract can still access entirely
+different accounts. The extension uses an **Adaptive Conflict Graph (ACG)**
+to predict dependencies from storage access profiles and call arguments.
+Runtime feedback refines those predictions for later blocks.
+
+**Francisco Rola** implemented the extension, including the Rust scheduler and
+execution engine, the Go integration with Wasmd, and the Python evaluation tools.
 
 [Quick start](#try-it-locally) · [Code tour](#read-the-implementation) · [Architecture](docs/architecture.md) · [Experiments](evaluation/README.md)
-
-## Why execution order matters
-
-Two credits to Alice’s account need an order. A credit to Bob can run alongside
-the first one. Beacon predicts these dependencies from contract access profiles
-and call arguments. If a prediction misses a dependency, the engine can catch
-the stale read before committing the result.
 
 ## Try it locally
 
@@ -30,7 +33,8 @@ make smoke
 
 Run `make schedule` or `make demo` to try either example separately.
 
-The scheduler reads the checked-in ConflictLab profile. The two credits to
+All three credits use the same contract. The scheduler reads the checked-in
+ConflictLab profile to distinguish accounts. The two credits to
 Alice land on different dependency levels. Bob’s credit is ready immediately.
 
 ```text
@@ -122,16 +126,15 @@ construction, VM execution, consensus and commit. See [development](docs/develop
 for the full test matrix and [reproduction](docs/reproducibility.md) for
 controlled experiments, external inputs and timing definitions.
 
-## Scope and research status
+## Scope and limitations
 
-Beacon is a research implementation. The benchmark controls ordering time.
+The experiments use a controlled ordering window.
 The ordinary Wasmd runner uses the candidate order for commitment. Changed
 orders are evaluated separately. The Rust reuse model assumes contracts are
 independent of transaction position. See [correctness and limitations](docs/correctness.md)
 before interpreting equivalence or performance claims.
 
-The Beacon manuscript is under review. The [experiment guide](evaluation/README.md)
-describes the workloads and external inputs. The [figure guide](evaluation/middleware/plots/README.md)
+The [experiment guide](evaluation/README.md) describes the workloads and external inputs. The [figure guide](evaluation/middleware/plots/README.md)
 explains how to render results from an existing run.
 
 [Contributing](CONTRIBUTING.md) · [Source attribution](docs/provenance.md) · [MIT](LICENSE-MIT) · [Apache 2.0](LICENSE-APACHE)

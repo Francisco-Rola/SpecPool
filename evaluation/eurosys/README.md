@@ -1,6 +1,6 @@
 # EuroSys evaluation runner
 
-This directory contains the current cluster runners, postprocessing, plotting, provenance capture, and result validation for Beacon.
+This directory contains the current cluster runners, postprocessing, plotting, provenance capture, and result validation for SpecPool.
 
 ## Preflight and smoke
 
@@ -62,7 +62,7 @@ PAPER_EVAL_RESULT_ROOT=/path/to/result-root \
   bash evaluation/eurosys/postprocess.sh
 ```
 
-The postprocessor writes six main PDF figures, supplementary figures when their inputs exist, and two detailed CSV tables under `<result-root>/paper/`. It does not contain manuscript source or manuscript-specific generated files.
+The postprocessor writes six main PDF figures, supplementary figures when their inputs exist, and two detailed CSV tables under `<result-root>/paper/`.
 
 The main figures are:
 

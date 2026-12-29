@@ -1,7 +1,9 @@
-# Beacon experiments
+# SpecPool experiments
 
 For a local introduction use `make smoke` at the repository root.
-Choose the experiment by the data you have available.
+In the native comparison, `contract-reuse` reconstructs the original SpecPool
+grouping algorithm. The `symbolic` mode runs the extended scheduler.
+See [benchmark labels](../docs/provenance.md#reading-benchmark-labels) for details.
 
 | Goal | Start here | Inputs |
 | --- | --- | --- |

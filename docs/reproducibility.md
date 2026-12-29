@@ -1,4 +1,4 @@
-# Reproducing Beacon experiments
+# Reproducing SpecPool experiments
 
 ## Choose the question first
 

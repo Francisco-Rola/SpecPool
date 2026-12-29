@@ -1,4 +1,4 @@
-# Plotting Beacon results
+# Plotting SpecPool results
 
 Run `make list-plots` from the repository root to inventory the plotters in
 this directory, including the three publication scripts. The command only lists filenames.

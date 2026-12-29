@@ -9,7 +9,7 @@
 
 ## Matched smoke comparison and earlier five-sample workflow
 
-This experiment reconstructs **SpecPool's published Algorithm 1** (union-find connected components over involved contract instances; sequential candidate-order execution inside each component; independent group-local views). The comparator is `contract-reuse`, not the original SpecPool binary. Direct target sets are supplied from the synthetic plans; the input guard restricts the experiment to inspected native operations. The original bytecode/history predictor, fee/nonce ordering and parallel reconciliation are not reproduced. All modes share the Wasmd execution engine and reconciliation. The worker pool may migrate a group chain between workers. Do not label results end-to-end SpecPool throughput.
+This experiment compares the extended scheduler (`symbolic`) with a reconstruction of **SpecPool’s published Algorithm 1** (union-find connected components over involved contract instances; sequential candidate-order execution inside each component; independent group-local views). The comparator is `contract-reuse`, not the original SpecPool binary. Direct target sets are supplied from the synthetic plans; the input guard restricts the experiment to inspected native operations. The original bytecode/history predictor, fee/nonce ordering and parallel reconciliation are not reproduced. All modes share the Wasmd execution engine and reconciliation. The worker pool may migrate a group chain between workers. Do not label results end-to-end SpecPool throughput.
 
 ### Run from the repository root
 

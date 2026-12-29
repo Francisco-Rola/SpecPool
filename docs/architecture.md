@@ -1,6 +1,6 @@
-# Beacon architecture
+# SpecPool architecture
 
-Beacon uses an Adaptive Conflict Graph (ACG) for scheduling. There are two
+The SpecPool extension uses an Adaptive Conflict Graph (ACG) for scheduling. There are two
 execution environments. A Rust engine supports controlled experiments and
 differential testing. The Wasmd evaluator embeds the Rust planner in a Go
 process and runs its own storage and reconciliation code.
